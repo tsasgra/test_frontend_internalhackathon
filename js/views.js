@@ -1,18 +1,21 @@
 /* ==========================================================
-   views.js – shared UI components + pages part 1
-   (Dashboard, Nhập chi tiêu, Giao dịch, Ngân sách)
+   views.js – MoneyNote OLED Primary Screens:
+   - #/input      (Image 2: Nhập khoản chi/thu + 3-col SVG grid)
+   - #/categories (Image 1: Quản lý danh mục Chi tiêu / Thu nhập)
+   - #/calendar   (Lịch thu chi hàng tháng + danh sách theo ngày)
+   - #/report     (Image 4: Báo cáo Hàng Tháng/Năm + Donut + Health Score)
+   - #/budget     (Image 3: Ngân sách thanh cam trên nền trắng + 50/30/20)
    ========================================================== */
 const Charts = {
   list: [],
   css: (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim(),
   make(el, cfg) {
     if (!window.Chart || !el) return null;
-    Chart.defaults.font.family = "'Be Vietnam Pro', system-ui, sans-serif";
+    Chart.defaults.font.family = "'Be Vietnam Pro', -apple-system, sans-serif";
     Chart.defaults.color = this.css('--muted');
     Chart.defaults.borderColor = this.css('--border');
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.plugins.tooltip.cornerRadius = 10;
-    Chart.defaults.plugins.legend.labels.usePointStyle = true;
     const ch = new Chart(el, cfg);
     this.list.push(ch);
     return ch;
@@ -22,505 +25,646 @@ const Charts = {
   vndTip: (ctx) => `${ctx.dataset.label ? ctx.dataset.label + ': ' : ''}${U.vnd(ctx.parsed.y ?? ctx.parsed)}`,
 };
 
-/* ---------------- Components ---------------- */
 const UI = {
-  catIcon(cat, size = 40) {
-    const c = catInfo(cat);
-    return `<div class="row-icon" style="width:${size}px;height:${size}px;background:${c.color}22">${c.icon}</div>`;
+  catOptions(selected, type = 'expense') {
+    const src = allCategories(type);
+    return Object.entries(src).map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${U.esc(v.name)}</option>`).join('');
   },
   srcTag(src) {
-    const m = { nlp: '💬 AI', ocr: '📷 OCR', debt: '📅 Nợ', goal: '🐷 Hũ' };
-    return m[src] ? `<span class="tag-src">${m[src]}</span>` : '';
+    const m = { nlp: 'AI', ocr: 'OCR', debt: 'Nợ', goal: 'Hũ' };
+    return m[src] ? `<span class="chip primary tiny" style="padding:1px 6px">${m[src]}</span>` : '';
   },
   txRow(t, { actions = true, showDate = false } = {}) {
     const c = catInfo(t.category);
-    const sign = t.type === 'income' ? 1 : -1;
+    const isInc = t.type === 'income';
     return `<div class="row" data-id="${t.id}">
-      ${UI.catIcon(t.category)}
+      ${catSvg(t.category, 22)}
       <div class="row-main">
         <div class="row-title">${U.esc(t.note || c.name)}</div>
-        <div class="row-sub"><span>${c.name}</span>${showDate ? `<span>• ${U.fmtDate(t.date, true)}</span>` : ''}${UI.srcTag(t.source)}${t.receiptId ? `<button class="chip click info tiny" style="padding:1px 7px" data-view-receipt="${U.esc(t.receiptId)}">📎 Hóa đơn</button>` : ''}</div>
+        <div class="row-sub"><span>${U.esc(c.name)}</span>${showDate ? `<span>• ${U.fmtDate(t.date)}</span>` : ''}${UI.srcTag(t.source)}${t.receiptId ? `<button class="chip click info tiny" style="padding:1px 6px" data-view-receipt="${U.esc(t.receiptId)}">📎 Ảnh</button>` : ''}</div>
       </div>
-      <div class="row-amt ${sign > 0 ? 'pos' : ''}">${U.vnd(sign * t.amount, { sign: sign > 0 })}</div>
-      ${actions ? `<div class="row-actions"><button class="btn btn-ghost btn-sm" data-edit-tx="${t.id}" title="Sửa">✏️</button><button class="btn btn-ghost btn-sm" data-del-tx="${t.id}" title="Xóa">🗑️</button></div>` : ''}
+      <div class="row-amt ${isInc ? 'pos' : ''}">${isInc ? '+' : '-'}${U.vnd(t.amount)}</div>
+      ${actions ? `<div style="display:flex;gap:2px"><button class="btn btn-ghost btn-sm" style="padding:4px 6px" data-edit-tx="${t.id}" title="Sửa">✏️</button><button class="btn btn-ghost btn-sm" style="padding:4px 6px" data-del-tx="${t.id}" title="Xóa">🗑️</button></div>` : ''}
     </div>`;
-  },
-  catOptions(selected, type = 'expense') {
-    const src = type === 'income' ? INCOME_CATEGORIES : CATEGORIES;
-    return Object.entries(src).map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${v.icon} ${v.name}</option>`).join('');
-  },
-  progress(ratio, color, marker) {
-    const col = color || (ratio >= 1 ? 'var(--danger)' : ratio >= 0.8 ? 'var(--warn)' : 'var(--success)');
-    return `<div class="progress"><span style="width:${U.clamp(ratio, 0, 1) * 100}%;background:${col}"></span>${marker != null ? `<i class="marker" style="left:${U.clamp(marker, 0, 1) * 100}%" title="Tiến độ thời gian"></i>` : ''}</div>`;
-  },
-  gauge(score, color) {
-    const r = 80, c = Math.PI * r, p = U.clamp(score / 100, 0, 1);
-    return `<div class="gauge"><svg viewBox="0 0 190 105"><path d="M15 95 A80 80 0 0 1 175 95" fill="none" stroke="var(--bg-2)" stroke-width="16" stroke-linecap="round"/>
-      <path d="M15 95 A80 80 0 0 1 175 95" fill="none" stroke="${color}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}" style="transition:stroke-dashoffset 1s ease"/></svg>
-      <div class="gauge-val"><div class="num" style="color:${color}">${score}</div><div class="muted tiny">/ 100 điểm</div></div></div>`;
   },
   alert(a, dismiss = false) {
-    return `<div class="alert ${a.level}"><div class="alert-icon">${a.icon}</div><div><div class="alert-title">${U.esc(a.title)}</div><div class="alert-text">${U.esc(a.text)}</div></div>${dismiss ? `<button class="x" data-dismiss="${a.id}" title="Ẩn">✕</button>` : ''}</div>`;
+    return `<div class="alert ${a.level}"><div>${a.icon}</div><div style="flex:1"><div class="alert-title">${U.esc(a.title)}</div><div class="alert-text">${U.esc(a.text)}</div></div>${dismiss ? `<button class="x" data-dismiss="${a.id}" title="Ẩn">✕</button>` : ''}</div>`;
   },
-  empty(icon, text, action = '') { return `<div class="empty"><div class="big">${icon}</div><div>${text}</div>${action}</div>`; },
-  confChip(c) { const cls = c >= 0.8 ? 'success' : c >= 0.6 ? 'warn' : 'danger'; return `<span class="chip ${cls} conf">AI ${Math.round(c * 100)}%</span>`; },
-  md(text) { // markdown tối giản cho chat
-    return U.esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>');
+  gauge(score, color) {
+    const r = 64, c = Math.PI * r, p = U.clamp(score / 100, 0, 1);
+    return `<div class="gauge"><svg viewBox="0 0 160 88"><path d="M16 78 A64 64 0 0 1 144 78" fill="none" stroke="var(--surface-3)" stroke-width="12" stroke-linecap="round"/>
+      <path d="M16 78 A64 64 0 0 1 144 78" fill="none" stroke="${color}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}" style="transition:stroke-dashoffset .8s ease"/></svg>
+      <div class="gauge-val"><div class="num" style="color:${color}">${score}</div><div class="muted tiny">/ 100 điểm</div></div></div>`;
   },
+  empty(icon, text) { return `<div class="empty"><div class="big">${icon}</div><div>${text}</div></div>`; },
+  confChip(c) { const cls = c >= 0.8 ? 'success' : c >= 0.6 ? 'warn' : 'danger'; return `<span class="chip ${cls} tiny">AI ${Math.round(c * 100)}%</span>`; },
+  md(text) { return U.esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>'); },
   activeAlerts() { const d = Store.state.dismissed || []; return AI.anomalies().filter((a) => !d.includes(a.id)); },
+  monthRange(y, m) {
+    const start = new Date(y, m, 1);
+    const end = new Date(y, m + 1, 0);
+    return {
+      start: U.iso(start),
+      end: U.iso(end),
+      label: `${U.pad(m + 1)}/${y}`,
+      sub: `(01/${U.pad(m + 1)} – ${U.pad(end.getDate())}/${U.pad(m + 1)})`,
+    };
+  },
+  yearRange(y) {
+    return { start: `${y}-01-01`, end: `${y}-12-31`, label: `Năm ${y}`, sub: `(01/01 – 31/12)` };
+  },
 };
 
-/* ===================== DASHBOARD ===================== */
 const Views = {};
 
-Views.dashboard = {
-  title: 'Bảng điều khiển',
-  sub: () => { const c = Sel.cycle(); return `Chu kỳ ${U.fmtDate(c.start)} – ${U.fmtDate(c.end)} • ngày ${c.elapsed}/${c.total}`; },
+/* ===================== 1. NHẬP VÀO (Image 2) ===================== */
+Views.input = {
+  type: 'expense',
+  date: U.todayISO(),
+  category: 'food',
+  note: '',
+  amount: '',
+  dockTab: 'input',
+  appbar() {
+    return `
+      <div class="appbar-slot"><a href="#/ocr" class="circle-btn" title="Quét hóa đơn OCR">${Icons.svg('scan', 'currentColor', 20)}</a></div>
+      <div class="seg-pill" id="inTypeSeg">
+        <button data-t="expense" class="${this.type === 'expense' ? 'active' : ''}">Tiền chi</button>
+        <button data-t="income" class="${this.type === 'income' ? 'active' : ''}">Tiền thu</button>
+      </div>
+      <div class="appbar-slot right"><a href="#/ai-input" class="circle-btn" title="Nhập bằng ngôn ngữ tự nhiên / Giọng nói">${Icons.svg('sparkle', '#38bdf8', 19)}</a></div>`;
+  },
   render() {
-    const s = Store.state, c = Sel.cycle(), pc = Sel.prevCycle();
-    const bal = Sel.balance();
-    const spent = U.sum(Sel.expenses(c.start, c.end), (t) => t.amount);
-    const prevSpentSame = U.sum(Sel.expenses(pc.start, U.iso(U.addDays(U.parse(pc.start), c.elapsed - 1))), (t) => t.amount);
-    const income = U.sum(Sel.incomes(c.start, c.end), (t) => t.amount);
-    const budgetTotal = U.sum(Object.values(s.budget.categoryLimits));
-    const upcoming = Sel.upcomingDebts(c.remaining);
-    const perDay = Math.max(0, (bal - U.sum(upcoming, (d) => d.amount)) / Math.max(1, c.remaining));
-    const hs = AI.healthScore();
-    const alerts = UI.activeAlerts();
-    const recent = [...s.transactions].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 6);
-    const debts = s.debts.filter((d) => !d.paid && d.direction === 'owe').sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5);
-    const diff = prevSpentSame ? spent / prevSpentSame - 1 : 0;
-    const byGroup = Sel.spendByGroup(c.start, c.end);
-    const gTotal = U.sum(Object.values(byGroup));
-
+    const cats = allCategories(this.type);
+    if (!cats[this.category]) this.category = Object.keys(cats)[0] || 'other';
     return `
-    <div class="grid g-4">
-      <div class="card stat hero"><div class="stat-icon">👛</div><div class="stat-label">Số dư ví hiện tại</div><div class="stat-value">${U.vnd(bal)}</div><div class="small muted">Có thể tiêu ~<b style="color:#fff">${U.vnd(perDay)}</b>/ngày</div></div>
-      <div class="card stat"><div class="stat-icon">💸</div><div class="stat-label">Đã chi chu kỳ này</div><div class="stat-value">${U.vnd(spent)}</div>
-        ${UI.progress(budgetTotal ? spent / budgetTotal : 0, null, c.progress)}
-        <div class="small muted mt-sm">${budgetTotal ? `${U.pct(spent / budgetTotal)} ngân sách • ` : ''}<span class="${diff > 0.05 ? 'neg' : 'pos'}">${diff >= 0 ? '▲' : '▼'} ${U.pct(Math.abs(diff))}</span> so với cùng kỳ</div></div>
-      <div class="card stat"><div class="stat-icon">💰</div><div class="stat-label">Thu nhập chu kỳ này</div><div class="stat-value pos">${U.vnd(income)}</div><div class="small muted">Dự kiến/tháng: ${U.vnd(Sel.monthlyIncome())}</div></div>
-      <div class="card stat"><div class="stat-icon">📅</div><div class="stat-label">Phải trả đến cuối chu kỳ</div><div class="stat-value ${U.sum(upcoming, (d) => d.amount) > bal ? 'neg' : ''}">${U.vnd(U.sum(upcoming, (d) => d.amount))}</div><div class="small muted">${upcoming.length} khoản • còn ${c.remaining} ngày</div></div>
-    </div>
-
-    <div class="grid g-main mt">
-      <div class="card">
-        <div class="card-head"><div><h3>📊 Ngân sách vs Thực tế</h3><div class="card-sub">Theo danh mục, cập nhật theo thời gian thực</div></div><a class="btn btn-sm" href="#/budget">Điều chỉnh</a></div>
-        <div class="chart-box"><canvas id="chBudget"></canvas></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><div><h3>🩺 Sức khỏe tài chính</h3><div class="card-sub">Tổng hợp 4 chỉ số</div></div><span class="chip ${hs.level.id === 'safe' ? 'success' : hs.level.id === 'warn' ? 'warn' : 'danger'}">${hs.level.name}</span></div>
-        ${UI.gauge(hs.score, hs.level.color)}
-        <div class="health-parts">${hs.parts.map((p) => `<div class="health-part"><div class="top"><span>${p.name}</span><span>${Math.round(p.value)}/${p.max}</span></div>${UI.progress(p.value / p.max, p.value / p.max >= 0.7 ? 'var(--success)' : p.value / p.max >= 0.4 ? 'var(--warn)' : 'var(--danger)')}<div class="tiny muted">${p.hint}</div></div>`).join('')}</div>
-      </div>
-    </div>
-
-    <div class="grid g-main mt">
-      <div class="card">
-        <div class="card-head"><div><h3>📈 Chi tiêu tích lũy trong chu kỳ</h3><div class="card-sub">So với đường ngân sách lý tưởng</div></div></div>
-        <div class="chart-box"><canvas id="chCum"></canvas></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>🧩 Cơ cấu chi tiêu</h3></div>
-        <div class="chart-box sm"><canvas id="chGroup"></canvas></div>
-        <div class="legend mt">${Object.entries(byGroup).map(([g, v]) => `<div class="legend-item"><span class="legend-dot" style="background:${GROUPS[g].color}"></span>${GROUPS[g].name}<span class="muted tiny">${gTotal ? U.pct(v / gTotal) : '0%'}</span><span class="v">${U.vnd(v)}</span></div>`).join('')}</div>
-      </div>
-    </div>
-
-    <div class="grid g-3 mt">
-      <div class="card">
-        <div class="card-head"><h3>🚨 Cảnh báo sớm</h3><a class="small" href="#/advisor">Xem tất cả →</a></div>
-        ${alerts.length ? alerts.slice(0, 3).map((a) => UI.alert(a)).join('') : UI.empty('🎉', 'Không có cảnh báo nào. Bạn đang làm rất tốt!')}
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>📅 Sắp đến hạn</h3><a class="small" href="#/debts">Sổ nợ →</a></div>
-        <div class="list">${debts.length ? debts.map((d) => { const n = U.diffDays(d.dueDate, U.today()); return `<div class="row"><div class="row-icon" style="background:var(--bg-2)">${DEBT_TYPES[d.type]?.icon}</div><div class="row-main"><div class="row-title">${U.esc(d.name)}</div><div class="row-sub"><span class="chip ${n < 0 ? 'danger' : n <= 3 ? 'warn' : ''}">${U.relDay(d.dueDate)}</span><span>${U.fmtDate(d.dueDate)}</span></div></div><div class="row-amt">${U.vnd(d.amount)}</div></div>`; }).join('') : UI.empty('✅', 'Không có khoản nào sắp đến hạn')}</div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>🧾 Giao dịch gần đây</h3><a class="small" href="#/transactions">Tất cả →</a></div>
-        <div class="list">${recent.map((t) => UI.txRow(t, { actions: false, showDate: true })).join('') || UI.empty('🧾', 'Chưa có giao dịch')}</div>
-      </div>
-    </div>`;
-  },
-  mount() {
-    const s = Store.state, c = Sel.cycle();
-    const byCat = Sel.spendByCat(c.start, c.end);
-    const lim = s.budget.categoryLimits;
-    const cats = Object.keys(CATEGORIES).filter((k) => (byCat[k] || 0) > 0 || lim[k] > 0);
-    Charts.make(document.getElementById('chBudget'), {
-      type: 'bar',
-      data: {
-        labels: cats.map((k) => `${CATEGORIES[k].icon} ${CATEGORIES[k].name}`),
-        datasets: [
-          { label: 'Đã chi', data: cats.map((k) => byCat[k] || 0), backgroundColor: cats.map((k) => ((byCat[k] || 0) > (lim[k] || Infinity) ? '#ef4444' : CATEGORIES[k].color)), borderRadius: 6, barPercentage: 0.7 },
-          { label: 'Hạn mức', data: cats.map((k) => lim[k] || 0), backgroundColor: Charts.css('--bg-2'), borderColor: Charts.css('--muted'), borderWidth: 1, borderDash: [4, 4], borderRadius: 6, barPercentage: 0.7 },
-        ],
-      },
-      options: { indexAxis: 'y', maintainAspectRatio: false, scales: { x: { ticks: { callback: Charts.vndTick } }, y: { grid: { display: false } } }, plugins: { tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${U.vnd(ctx.parsed.x)}` } } } },
-    });
-
-    // cumulative
-    const daily = Sel.dailySpend(c.start, c.end);
-    const labels = Object.keys(daily);
-    let acc = 0;
-    const cum = labels.map((d) => (d <= U.todayISO() ? (acc += daily[d]) : null));
-    const budgetTotal = U.sum(Object.values(lim));
-    const ideal = labels.map((_, i) => (budgetTotal * (i + 1)) / labels.length);
-    const pc = Sel.prevCycle();
-    const pdaily = Object.values(Sel.dailySpend(pc.start, pc.end));
-    let pacc = 0;
-    const pcum = labels.map((_, i) => (pdaily[i] != null ? (pacc += pdaily[i]) : null));
-    Charts.make(document.getElementById('chCum'), {
-      type: 'line',
-      data: {
-        labels: labels.map((d) => U.fmtDate(d)),
-        datasets: [
-          { label: 'Chu kỳ này', data: cum, borderColor: Charts.css('--primary'), backgroundColor: Charts.css('--primary') + '22', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 3 },
-          { label: 'Chu kỳ trước', data: pcum, borderColor: '#94a3b8', borderDash: [5, 5], tension: 0.3, pointRadius: 0, borderWidth: 2 },
-          { label: 'Ngân sách lý tưởng', data: ideal, borderColor: '#22c55e', borderDash: [2, 4], pointRadius: 0, borderWidth: 2 },
-        ],
-      },
-      options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { ticks: { callback: Charts.vndTick } }, x: { ticks: { maxTicksLimit: 8 }, grid: { display: false } } }, plugins: { tooltip: { callbacks: { label: Charts.vndTip } } } },
-    });
-
-    const byGroup = Sel.spendByGroup(c.start, c.end);
-    Charts.make(document.getElementById('chGroup'), {
-      type: 'doughnut',
-      data: { labels: Object.keys(byGroup).map((g) => GROUPS[g].name), datasets: [{ data: Object.values(byGroup), backgroundColor: Object.keys(byGroup).map((g) => GROUPS[g].color), borderWidth: 0, hoverOffset: 8 }] },
-      options: { maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${U.vnd(ctx.parsed)}` } } } },
-    });
-  },
-};
-
-/* ===================== NHẬP CHI TIÊU ===================== */
-Views.add = {
-  title: 'Nhập chi tiêu',
-  sub: () => 'Ghi chép trong 3 giây: gõ/nói tự nhiên, chụp hóa đơn hoặc nhập tay',
-  tab: 'nlp',
-  parsed: [],
-  render(params) {
-    if (params.tab) this.tab = params.tab;
-    const recent = [...Store.state.transactions].filter((t) => ['nlp', 'ocr'].includes(t.source)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-    return `
-    <div class="grid g-main">
-      <div class="card">
-        <div class="seg" id="addTabs">
-          <button data-tab="nlp" class="${this.tab === 'nlp' ? 'active' : ''}">💬 Ngôn ngữ tự nhiên</button>
-          <button data-tab="ocr" class="${this.tab === 'ocr' ? 'active' : ''}">📷 Quét hóa đơn (OCR)</button>
-          <button data-tab="manual" class="${this.tab === 'manual' ? 'active' : ''}">✍️ Nhập thủ công</button>
-        </div>
-        <div id="addPane" class="mt"></div>
-      </div>
-      <div>
-        <div class="card">
-          <div class="card-head"><h3>🧠 AI hoạt động thế nào?</h3></div>
-          <div class="kv"><span>💬 Hiểu tiếng Việt đời thường</span><span class="muted small">"35k", "1tr2", "2 lít", "hôm qua"…</span></div>
-          <div class="kv"><span>🏷️ Tự phân loại danh mục</span><span class="muted small">${Object.keys(CATEGORIES).length} danh mục • 4 nhóm</span></div>
-          <div class="kv"><span>📷 OCR hóa đơn / chuyển khoản / TMĐT</span><span class="muted small">Tesseract (vie)</span></div>
-          <div class="kv"><span>📚 Học từ lịch sử của bạn</span><span class="muted small">Sửa danh mục 1 lần, lần sau tự nhớ</span></div>
-          <div class="chips mt">${Object.entries(GROUPS).map(([, g]) => `<span class="chip" style="background:${g.color}22;color:${g.color}">${g.name}</span>`).join('')}</div>
-        </div>
-        <div class="card mt">
-          <div class="card-head"><h3>⚡ Ghi bằng AI gần đây</h3></div>
-          <div class="list">${recent.length ? recent.map((t) => UI.txRow(t, { actions: false, showDate: true })).join('') : UI.empty('✨', 'Thử ghi một khoản bằng AI nhé!')}</div>
+    <form class="mn-form" id="mnForm">
+      <div class="mn-row">
+        <div class="mn-label">Ngày</div>
+        <div class="mn-date-ctrl">
+          <button type="button" class="period-nav" id="dayPrev" aria-label="Ngày trước">‹</button>
+          <div class="mn-date-pill">
+            <span id="dayLabel">${U.fmtDateInput(this.date)}</span>
+            <input type="date" id="inDate" value="${this.date}" aria-label="Chọn ngày" />
+          </div>
+          <button type="button" class="period-nav" id="dayNext" aria-label="Ngày sau">›</button>
         </div>
       </div>
-    </div>`;
+
+      <div class="mn-row">
+        <div class="mn-label">Ghi chú</div>
+        <input class="mn-input-plain" id="inNote" placeholder="Chưa nhập vào (hoặc gõ: Ăn trưa 35k)" value="${U.esc(this.note)}" autocomplete="off" />
+      </div>
+
+      <div class="mn-row">
+        <div class="mn-label">${this.type === 'expense' ? 'Tiền chi' : 'Tiền thu'}</div>
+        <div class="mn-amount-box">
+          <input class="mn-amount-input" id="inAmount" type="number" inputmode="numeric" min="0" step="1000" placeholder="0" value="${this.amount}" />
+          <span class="mn-unit">đ</span>
+        </div>
+      </div>
+
+      <div class="cat-head">
+        <div class="title">Danh mục</div>
+        <a href="#/categories?type=${this.type}" class="small muted" style="display:inline-flex;align-items:center;gap:2px">Chỉnh sửa ${Icons.svg('chevron', 'currentColor', 14)}</a>
+      </div>
+
+      <div class="cat-grid" id="catGrid">
+        ${Object.entries(cats).map(([k, c]) => `<button type="button" class="cat-tile ${this.category === k ? 'selected' : ''}" data-cat="${k}">
+          ${Icons.svg(c.icon || 'other', c.color || '#94a3b8', 26)}
+          <span class="name">${U.esc(c.name)}</span>
+        </button>`).join('')}
+      </div>
+
+      <button type="submit" class="submit-pill">${this.type === 'expense' ? 'Nhập khoản chi' : 'Nhập khoản thu'}</button>
+    </form>`;
   },
   mount(root) {
-    U.$$('#addTabs button', root).forEach((b) => b.onclick = () => { this.tab = b.dataset.tab; U.$$('#addTabs button', root).forEach((x) => x.classList.toggle('active', x === b)); this.renderPane(); });
-    this.renderPane();
-  },
-  renderPane() {
-    const pane = document.getElementById('addPane');
-    if (!pane) return;
-    if (this.tab === 'nlp') this.paneNLP(pane);
-    else if (this.tab === 'ocr') this.paneOCR(pane);
-    else this.paneManual(pane);
-  },
-
-  /* ---------- NLP ---------- */
-  paneNLP(pane) {
-    const examples = ['Vừa ăn trưa 35k với bạn', 'Grab đi học 28k, trà sữa 45k', 'Hôm qua mua áo Shopee 189k', 'Đóng tiền trọ 1tr5', 'Mẹ gửi 3 triệu', 'Đổ xăng 2 lít', 'Mua giáo trình 120.000đ', 'Xem phim CGV 90k và bỏng nước 65k'];
-    const hasSpeech = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
-    pane.innerHTML = `
-      <div class="composer">
-        <textarea class="input" id="nlpInput" rows="2" placeholder='Gõ hoặc nói, ví dụ: "Vừa ăn trưa 35k với bạn, grab về 25k"'></textarea>
-        <button class="icon-btn mic" id="micBtn" title="${hasSpeech ? 'Nói để ghi chép' : 'Trình duyệt không hỗ trợ nhận diện giọng nói'}" ${hasSpeech ? '' : 'disabled'}>🎙️</button>
-      </div>
-      <div class="examples">${examples.map((e) => `<span class="chip click" data-ex="${U.esc(e)}">${U.esc(e)}</span>`).join('')}</div>
-      <div id="nlpResult"></div>`;
-    const input = U.$('#nlpInput');
-    let timer;
-    input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => this.runNLP(input.value), 250); };
-    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.runNLP(input.value); if (this.parsed.length) this.saveParsed(); } };
-    U.$$('[data-ex]', pane).forEach((c) => c.onclick = () => { input.value = c.dataset.ex; this.runNLP(input.value); });
-    U.$('#micBtn').onclick = () => this.listen(input);
-    input.focus();
-  },
-  listen(input) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
-    const btn = U.$('#micBtn');
-    if (this.rec) { this.rec.stop(); return; }
-    const rec = new SR();
-    rec.lang = 'vi-VN'; rec.interimResults = true; rec.continuous = false;
-    rec.onresult = (e) => { input.value = [...e.results].map((r) => r[0].transcript).join(' '); this.runNLP(input.value); };
-    rec.onend = () => { btn.classList.remove('rec'); this.rec = null; };
-    rec.onerror = (e) => { App.toast('🎙️ Không nhận được giọng nói: ' + e.error); };
-    btn.classList.add('rec'); rec.start(); this.rec = rec;
-  },
-  runNLP(text) {
-    const box = U.$('#nlpResult');
-    if (!box) return;
-    this.parsed = text.trim() ? AI.parseNatural(text) : [];
-    if (!text.trim()) { box.innerHTML = ''; return; }
-    if (!this.parsed.length) { box.innerHTML = `<div class="alert warn mt"><div class="alert-icon">🤔</div><div><div class="alert-title">Chưa tìm thấy số tiền</div><div class="alert-text">Hãy thêm số tiền, ví dụ "35k", "120.000đ", "1tr5".</div></div></div>`; return; }
-    box.innerHTML = `<div class="parsed">
-      <div class="card-head" style="margin-bottom:4px"><b>✨ AI đã hiểu ${this.parsed.length} giao dịch</b><span class="muted small">Kiểm tra & chỉnh sửa nếu cần</span></div>
-      ${this.parsed.map((p, i) => `<div class="parsed-item" data-i="${i}">
-        <input class="input" data-f="note" value="${U.esc(p.note)}" />
-        <input class="input" data-f="amount" type="number" step="1000" value="${p.amount}" />
-        <select class="input" data-f="category">${p.type === 'saving' ? '<option value="saving">🐷 Tiết kiệm</option>' : UI.catOptions(p.category, p.type)}</select>
-        <input class="input" data-f="date" type="date" value="${p.date}" />
-        <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${UI.confChip(p.confidence)}<span class="chip ${p.type === 'income' ? 'success' : p.type === 'saving' ? 'primary' : ''} tiny">${p.type === 'income' ? 'Thu' : p.type === 'saving' ? 'Tiết kiệm' : 'Chi'}</span></div>
-        ${p.matched.length || p.guessedAmount || p.with ? `<div class="tiny muted" style="grid-column:1/-1">${p.matched.length ? `🔑 Từ khóa: ${p.matched.slice(0, 4).join(', ')}` : ''} ${p.with ? ` • 👥 cùng ${U.esc(p.with)}` : ''} ${p.guessedAmount ? ' • ⚠️ Đoán đơn vị là nghìn đồng' : ''}</div>` : ''}
-      </div>`).join('')}
-      <div class="form-actions"><span class="muted small" style="margin-right:auto;align-self:center">Tổng: <b>${U.vnd(U.sum(this.parsed, (p) => p.amount))}</b> • Enter để lưu nhanh</span><button class="btn btn-primary" id="saveParsed">💾 Lưu ${this.parsed.length > 1 ? 'tất cả' : ''}</button></div>
-    </div>`;
-    U.$$('.parsed-item', box).forEach((row) => {
-      const i = +row.dataset.i;
-      U.$$('[data-f]', row).forEach((el) => el.onchange = () => { const f = el.dataset.f; this.parsed[i][f] = f === 'amount' ? +el.value : el.value; });
+    U.$$('#inTypeSeg button').forEach((b) => b.onclick = () => {
+      this.type = b.dataset.t;
+      this.category = Object.keys(allCategories(this.type))[0] || 'other';
+      App.render();
     });
-    U.$('#saveParsed').onclick = () => this.saveParsed();
-  },
-  saveParsed() {
-    if (!this.parsed.length) return;
-    const ids = this.parsed.map((p) => Store.addTx({ type: p.type, amount: p.amount, category: p.category, note: p.note, date: p.date, source: 'nlp' }).id);
-    const n = this.parsed.length;
-    this.parsed = [];
-    App.toast(`✅ Đã lưu ${n} giao dịch`, () => { ids.forEach((id) => Store.deleteTx(id)); App.render(); });
-    App.render();
-  },
+    const setDate = (d) => { this.date = d; U.$('#inDate').value = d; U.$('#dayLabel').textContent = U.fmtDateInput(d); };
+    U.$('#dayPrev', root).onclick = () => setDate(U.iso(U.addDays(U.parse(this.date), -1)));
+    U.$('#dayNext', root).onclick = () => setDate(U.iso(U.addDays(U.parse(this.date), 1)));
+    U.$('#inDate', root).onchange = (e) => { if (e.target.value) setDate(e.target.value); };
 
-  /* ---------- OCR ---------- */
-  paneOCR(pane) {
-    pane.innerHTML = `
-      <label class="dropzone" id="drop">
-        <input type="file" accept="image/*" capture="environment" id="ocrFile" hidden />
-        <div class="big">📸</div>
-        <div class="bold">Chụp hoặc kéo thả ảnh vào đây</div>
-        <div class="muted small">Hóa đơn giấy • Ảnh chụp màn hình chuyển khoản ngân hàng • Đơn hàng Shopee/TikTok Shop</div>
-      </label>
-      <div class="sample-btns"><span class="muted small" style="align-self:center">Hoặc thử ảnh mẫu:</span>${Object.entries(AI.OCR_SAMPLES).map(([k, v]) => `<button class="btn btn-sm" data-sample="${k}">${v.icon} ${v.title}</button>`).join('')}</div>
-      <div id="ocrResult"></div>`;
-    const file = U.$('#ocrFile'), drop = U.$('#drop');
-    file.onchange = () => file.files[0] && this.runOCR(file.files[0]);
-    ['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('drag'); }));
-    ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('drag'); }));
-    drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) this.runOCR(f); });
-    U.$$('[data-sample]', pane).forEach((b) => b.onclick = () => this.runSample(b.dataset.sample));
-  },
-  scanningUI(previewHtml, status) {
-    U.$('#ocrResult').innerHTML = `<div class="ocr-wrap"><div class="ocr-preview">${previewHtml}<div class="scanline"></div></div>
-      <div><h3>🔍 Đang bóc tách dữ liệu…</h3><p class="muted" id="ocrStatus">${status}</p>${UI.progress(0.05, 'var(--primary)')}</div></div>`;
-  },
-  async runSample(key) {
-    const s = AI.OCR_SAMPLES[key];
-    const pre = `<pre>${U.esc(s.text)}</pre>`;
-    this.scanningUI(pre, 'Nhận dạng ký tự (OCR)…');
-    const bar = U.$('#ocrResult .progress span');
-    for (let i = 1; i <= 10; i++) { await new Promise((r) => setTimeout(r, 110)); if (bar) bar.style.width = i * 10 + '%'; }
-    this.showOCR(AI.extractReceipt(s.text), pre);
-  },
-  async runOCR(file) {
-    const url = URL.createObjectURL(file);
-    const img = `<img src="${url}" alt="Ảnh hóa đơn" />`;
-    this.scanningUI(img, 'Đang lưu ảnh vào Kho lưu trữ & tải mô hình OCR tiếng Việt…');
-    let receiptId = null;
-    if (window.API && API.isOnline()) {
-      try {
-        const up = await API.uploadReceipt(file);
-        receiptId = up.id;
-      } catch (e) { console.warn('Upload receipt failed:', e); }
-    }
-    try {
-      if (!window.Tesseract) await App.loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
-      const res = await Tesseract.recognize(file, 'vie+eng', {
-        logger: (m) => {
-          const st = U.$('#ocrStatus'), bar = U.$('#ocrResult .progress span');
-          if (st) st.textContent = ({ 'loading tesseract core': 'Tải lõi OCR…', 'loading language traineddata': 'Tải dữ liệu tiếng Việt…', 'initializing api': 'Khởi tạo…', 'recognizing text': 'Nhận dạng ký tự…' }[m.status] || m.status) + (m.progress ? ` ${Math.round(m.progress * 100)}%` : '');
-          if (bar && m.status === 'recognizing text') bar.style.width = Math.round(m.progress * 100) + '%';
-        },
-      });
-      const text = res.data.text || '';
-      if (!text.trim()) throw new Error('Không đọc được chữ trong ảnh');
-      const parsed = AI.extractReceipt(text);
-      if (receiptId && window.API && API.isOnline()) {
-        API.patchReceipt(receiptId, { ocrText: text, parsed }).catch(() => {});
+    const noteEl = U.$('#inNote', root);
+    const amtEl = U.$('#inAmount', root);
+    noteEl.oninput = () => {
+      this.note = noteEl.value;
+      // Hỗ trợ AI tự nhận diện số tiền & danh mục ngay khi gõ ghi chú!
+      if (!this.note.trim()) return;
+      const parsed = AI.parseNatural(this.note);
+      if (parsed.length === 1 && !parsed[0].guessedAmount) {
+        if (!amtEl.value) { amtEl.value = parsed[0].amount; this.amount = parsed[0].amount; }
+        const cats = allCategories(this.type);
+        if (cats[parsed[0].category]) {
+          this.category = parsed[0].category;
+          U.$$('#catGrid .cat-tile', root).forEach((t) => t.classList.toggle('selected', t.dataset.cat === this.category));
+        }
+      } else {
+        const c = AI.categorize(this.note, this.type);
+        const cats = allCategories(this.type);
+        if (c.matched.length && cats[c.category]) {
+          this.category = c.category;
+          U.$$('#catGrid .cat-tile', root).forEach((t) => t.classList.toggle('selected', t.dataset.cat === this.category));
+        }
       }
-      this.showOCR({ ...parsed, receiptId }, img);
-    } catch (e) {
-      console.error(e);
-      App.toast('⚠️ OCR lỗi: ' + (e.message || e) + '. Bạn có thể nhập tay bên dưới.');
-      this.showOCR({ amount: 0, date: U.todayISO(), note: file.name.replace(/\.\w+$/, ''), category: 'other', type: 'expense', confidence: 0.3, lines: [], source: 'receipt', receiptId }, img);
-    }
-  },
-  showOCR(r, previewHtml) {
-    const srcName = { receipt: '🧾 Hóa đơn giấy', bank: '🏦 Chuyển khoản ngân hàng', 'bank-in': '🏦 Tiền vào tài khoản', ecommerce: '🛍️ Đơn hàng TMĐT' }[r.source] || '🧾 Hóa đơn';
-    U.$('#ocrResult').innerHTML = `<div class="ocr-wrap"><div class="ocr-preview">${previewHtml}</div>
-      <div>
-        <div class="card-head" style="margin-bottom:8px"><h3>✅ Kết quả bóc tách</h3><div class="chips"><span class="chip info">${srcName}</span>${r.isBNPL ? '<span class="chip warn">🛒 Phát hiện BNPL</span>' : ''}${UI.confChip(r.confidence)}</div></div>
-        ${r.isBNPL ? `<div class="alert warn" style="margin-bottom:12px"><div class="alert-icon">🛡️</div><div><div class="alert-title">Đơn hàng dùng ví trả sau (BNPL)</div><div class="alert-text">Bạn nên kiểm tra tác động lên dòng tiền hoặc thêm vào Sổ nợ để tránh quên kỳ hạn. <a href="#/check?price=${r.amount || 0}&name=${encodeURIComponent(r.note)}&method=bnpl">Kiểm tra ngay →</a></div></div></div>` : ''}
-        <div class="form-grid">
-          <div class="field"><label>Loại</label><select class="input" id="oType"><option value="expense" ${r.type === 'expense' ? 'selected' : ''}>Khoản chi</option><option value="income" ${r.type === 'income' ? 'selected' : ''}>Khoản thu</option></select></div>
-          <div class="field"><label>Số tiền (₫)</label><input class="input" id="oAmount" type="number" step="1000" value="${r.amount || ''}" /></div>
-          <div class="field full"><label>Nội dung</label><input class="input" id="oNote" value="${U.esc(r.note)}" /></div>
-          <div class="field"><label>Danh mục (tự động)</label><select class="input" id="oCat">${UI.catOptions(r.category, r.type)}</select></div>
-          <div class="field"><label>Ngày ${r.time ? `• ${r.time}` : ''}</label><input class="input" id="oDate" type="date" value="${r.date}" /></div>
-        </div>
-        ${r.lines?.length ? `<details class="mt-sm"><summary class="small muted" style="cursor:pointer">Văn bản OCR thô (${r.lines.length} dòng)</summary><div class="ocr-raw mt-sm">${r.lines.map((l, i) => (i === r.amountLine ? `<mark>${U.esc(l)}</mark>` : U.esc(l))).join('\n')}</div></details>` : ''}
-        <div class="form-actions"><button class="btn" id="oCancel">Hủy</button><button class="btn btn-primary" id="oSave">💾 Lưu giao dịch</button></div>
-      </div></div>`;
-    U.$('#oType').onchange = (e) => { U.$('#oCat').innerHTML = UI.catOptions(AI.categorize(U.$('#oNote').value, e.target.value).category, e.target.value); };
-    U.$('#oCancel').onclick = () => { U.$('#ocrResult').innerHTML = ''; };
-    U.$('#oSave').onclick = () => {
-      const amount = +U.$('#oAmount').value;
-      if (!amount) return App.toast('⚠️ Vui lòng nhập số tiền');
-      const t = Store.addTx({ type: U.$('#oType').value, amount, category: U.$('#oCat').value, note: U.$('#oNote').value || 'Hóa đơn', date: U.$('#oDate').value, source: 'ocr', receiptId: r.receiptId || null });
-      if (r.receiptId && window.API && API.isOnline()) API.patchReceipt(r.receiptId, { txId: t.id }).catch(() => {});
-      App.toast('✅ Đã lưu từ hóa đơn' + (r.receiptId ? ' & đính kèm vào Kho lưu trữ' : ''), () => { Store.deleteTx(t.id); App.render(); });
+    };
+    amtEl.oninput = () => { this.amount = amtEl.value; };
+
+    U.$$('#catGrid .cat-tile', root).forEach((tile) => tile.onclick = () => {
+      this.category = tile.dataset.cat;
+      U.$$('#catGrid .cat-tile', root).forEach((t) => t.classList.toggle('selected', t === tile));
+    });
+
+    U.$('#mnForm', root).onsubmit = (e) => {
+      e.preventDefault();
+      let amount = Math.round(+amtEl.value || 0);
+      let note = noteEl.value.trim();
+      if (!amount && note) {
+        const p = AI.parseNatural(note);
+        if (p.length) { amount = p[0].amount; note = p[0].note; }
+      }
+      if (!amount) { App.toast('⚠️ Vui lòng nhập số tiền'); amtEl.focus(); return; }
+      const tx = Store.addTx({
+        type: this.type,
+        category: this.category,
+        amount,
+        note: note || catInfo(this.category).name,
+        date: this.date,
+        source: 'manual',
+      });
+      this.note = '';
+      this.amount = '';
+      App.toast(`✅ Đã lưu ${this.type === 'expense' ? 'khoản chi' : 'khoản thu'} ${U.vnd(amount)}`, () => {
+        Store.deleteTx(tx.id);
+        App.render();
+      });
       App.render();
     };
   },
+};
 
-  /* ---------- Manual ---------- */
-  paneManual(pane) {
-    pane.innerHTML = App.txForm({ type: 'expense', date: U.todayISO() });
-    App.bindTxForm(pane, (data) => { const t = Store.addTx({ ...data, source: 'manual' }); App.toast('✅ Đã lưu giao dịch', () => { Store.deleteTx(t.id); App.render(); }); App.render(); });
+/* ===================== 2. QUẢN LÝ DANH MỤC (Image 1) ===================== */
+Views.categories = {
+  type: 'expense',
+  editMode: false,
+  dockTab: 'more',
+  appbar() {
+    return `
+      <div class="appbar-slot"><button class="circle-btn" id="catBack" aria-label="Quay lại">${Icons.svg('back', 'currentColor', 20)}</button></div>
+      <div class="seg-pill" id="cmTypeSeg">
+        <button data-t="expense" class="${this.type === 'expense' ? 'active' : ''}">Chi tiêu</button>
+        <button data-t="income" class="${this.type === 'income' ? 'active' : ''}">Thu nhập</button>
+      </div>
+      <div class="appbar-slot right"><button class="pill-btn ${this.editMode ? 'active' : ''}" id="cmEditBtn">${this.editMode ? 'Xong' : 'Chỉnh sửa'}</button></div>`;
+  },
+  render(params) {
+    if (params.type === 'income' || params.type === 'expense') this.type = params.type;
+    const cats = allCategories(this.type);
+    return `
+      <div class="ios-card" style="border-radius:999px;margin-top:4px">
+        <div class="ios-row" id="cmAddBtn" style="padding:14px 18px">
+          <div class="label">Thêm danh mục</div>
+          <span class="chev">${Icons.svg('chevron', 'currentColor', 18)}</span>
+        </div>
+      </div>
+
+      <div class="ios-card">
+        ${Object.entries(cats).map(([k, c]) => `<div class="ios-row" data-cat-edit="${k}">
+          ${Icons.svg(c.icon || 'other', c.color || '#94a3b8', 22)}
+          <div class="label">${U.esc(c.name)}</div>
+          ${this.editMode ? `<button type="button" class="btn btn-sm btn-danger" data-cat-del="${k}">Xóa</button>` : `<span class="chev">${Icons.svg('chevron', 'currentColor', 18)}</span>`}
+        </div>`).join('')}
+      </div>`;
+  },
+  mount(root) {
+    U.$('#catBack').onclick = () => history.length > 1 ? history.back() : (location.hash = '#/input');
+    U.$$('#cmTypeSeg button').forEach((b) => b.onclick = () => { this.type = b.dataset.t; App.render(); });
+    U.$('#cmEditBtn').onclick = () => { this.editMode = !this.editMode; App.render(); };
+    U.$('#cmAddBtn', root).onclick = () => this.openCatModal();
+    U.$$('[data-cat-del]', root).forEach((b) => b.onclick = (e) => {
+      e.stopPropagation();
+      const id = b.dataset.catDel;
+      if (!confirm(`Ẩn/xóa danh mục "${catInfo(id).name}"?`)) return;
+      const hidden = Store.state.settings.hiddenCategories || [];
+      if (!hidden.includes(id)) hidden.push(id);
+      Store.state.settings.hiddenCategories = hidden;
+      Store.save();
+      App.toast('🗑️ Đã xóa danh mục');
+      App.render();
+    });
+    U.$$('[data-cat-edit]', root).forEach((r) => r.onclick = () => this.openCatModal(r.dataset.catEdit));
+  },
+  openCatModal(id = null) {
+    const existing = id ? catInfo(id) : { name: '', icon: this.type === 'income' ? 'other_income' : 'shopping', color: '#f97316', group: 'essential' };
+    const iconKeys = ['food', 'daily', 'clothes', 'cosmetics', 'social', 'health', 'education', 'bills', 'transport', 'phone', 'housing', 'club', 'shopping', 'cafe', 'parking', 'entertainment', 'debt', 'allowance', 'salary', 'scholarship', 'other_income', 'other'];
+    const colors = ['#ea580c', '#22c55e', '#6366f1', '#ec4899', '#eab308', '#34d399', '#f87171', '#38bdf8', '#c27850', '#94a3b8', '#f59e0b', '#ef4444', '#facc15', '#d97706', '#db2777', '#a78bfa'];
+    let pickedIcon = existing.icon || 'other';
+    let pickedColor = existing.color || '#f97316';
+
+    App.openModal(id ? 'Chỉnh sửa danh mục' : 'Thêm danh mục mới', `
+      <form id="catForm">
+        <div class="field"><label>Tên danh mục</label><input class="input" name="name" required placeholder="VD: Móc khoá, Sửa đồ, Gym…" value="${U.esc(existing.name)}" /></div>
+        ${this.type === 'expense' ? `<div class="field mt-sm"><label>Nhóm ngân sách</label><select class="input" name="group">${Object.entries(GROUPS).map(([g, G]) => `<option value="${g}" ${existing.group === g ? 'selected' : ''}>${G.name}</option>`).join('')}</select></div>` : ''}
+        <div class="field mt-sm"><label>Màu biểu tượng</label>
+          <div class="chips" id="colPick">${colors.map((col) => `<button type="button" data-col="${col}" style="width:26px;height:26px;border-radius:50%;background:${col};border:2px solid ${col === pickedColor ? '#fff' : 'transparent'};cursor:pointer"></button>`).join('')}</div>
+        </div>
+        <div class="field mt-sm"><label>Biểu tượng</label>
+          <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px" id="icoPick">${iconKeys.map((ik) => `<button type="button" class="cat-tile ${ik === pickedIcon ? 'selected' : ''}" data-ik="${ik}" style="padding:8px">${Icons.svg(ik, pickedColor, 20)}</button>`).join('')}</div>
+        </div>
+        <div class="form-actions"><button type="button" class="btn" data-close>Hủy</button><button class="btn btn-primary">💾 Lưu danh mục</button></div>
+      </form>`);
+
+    const redrawIcons = () => {
+      U.$$('#icoPick button').forEach((b) => {
+        b.classList.toggle('selected', b.dataset.ik === pickedIcon);
+        b.innerHTML = Icons.svg(b.dataset.ik, pickedColor, 20);
+      });
+    };
+    U.$$('#colPick button').forEach((b) => b.onclick = () => {
+      pickedColor = b.dataset.col;
+      U.$$('#colPick button').forEach((x) => { x.style.borderColor = x === b ? '#fff' : 'transparent'; });
+      redrawIcons();
+    });
+    U.$$('#icoPick button').forEach((b) => b.onclick = () => { pickedIcon = b.dataset.ik; redrawIcons(); });
+    U.$('#catForm').onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const name = fd.get('name').trim();
+      if (!name) return;
+      const cid = id || ('custom_' + U.uid());
+      const custom = Store.state.settings.customCategories || {};
+      custom[cid] = { name, icon: pickedIcon, color: pickedColor, group: fd.get('group') || 'essential', type: this.type };
+      Store.state.settings.customCategories = custom;
+      Store.save();
+      App.closeModal();
+      App.toast('✅ Đã lưu danh mục');
+      App.render();
+    };
   },
 };
 
-/* ===================== GIAO DỊCH ===================== */
-Views.transactions = {
-  title: 'Giao dịch',
-  sub: () => `${Store.state.transactions.length} giao dịch đã ghi`,
-  f: { q: '', type: 'all', cat: 'all', period: 'cycle' },
-  render() {
-    const f = this.f;
+/* ===================== 3. LỊCH (Bottom Tab 2) ===================== */
+Views.calendar = {
+  year: U.today().getFullYear(),
+  month: U.today().getMonth(),
+  selectedDate: null,
+  searchQ: '',
+  dockTab: 'calendar',
+  appbar() {
     return `
-    <div class="card">
-      <div class="toolbar">
-        <input class="input grow" id="fQ" placeholder="🔍 Tìm theo nội dung…" value="${U.esc(f.q)}" />
-        <select class="input" id="fType"><option value="all">Tất cả loại</option><option value="expense">Khoản chi</option><option value="income">Khoản thu</option><option value="saving">Tiết kiệm</option></select>
-        <select class="input" id="fCat"><option value="all">Tất cả danh mục</option>${Object.entries(GROUPS).map(([g, G]) => `<optgroup label="${G.name}">${Object.entries(CATEGORIES).filter(([, c]) => c.group === g).map(([k, c]) => `<option value="${k}">${c.icon} ${c.name}</option>`).join('')}</optgroup>`).join('')}<optgroup label="Thu nhập">${Object.entries(INCOME_CATEGORIES).map(([k, c]) => `<option value="${k}">${c.icon} ${c.name}</option>`).join('')}</optgroup></select>
-        <select class="input" id="fPeriod"><option value="cycle">Chu kỳ này</option><option value="prev">Chu kỳ trước</option><option value="7">7 ngày qua</option><option value="30">30 ngày qua</option><option value="all">Toàn bộ</option></select>
-        <button class="btn" id="exportCsv">⬇️ CSV</button>
-        <a class="btn btn-primary" href="#/add">＋ Thêm</a>
-      </div>
-      <div id="txSummary" class="chips"></div>
-      <div id="txList" class="list mt-sm"></div>
-    </div>`;
+      <div class="appbar-slot"><a href="#/ocr" class="circle-btn" title="Quét hóa đơn">${Icons.svg('scan', 'currentColor', 20)}</a></div>
+      <div class="appbar-title">Lịch</div>
+      <div class="appbar-slot right"><button class="circle-btn" id="calSearchBtn" title="Tìm kiếm">${Icons.svg('search', 'currentColor', 19)}</button></div>`;
   },
-  mount(root) {
-    const f = this.f;
-    U.$('#fType').value = f.type; U.$('#fCat').value = f.cat; U.$('#fPeriod').value = f.period;
-    const upd = () => { f.q = U.$('#fQ').value; f.type = U.$('#fType').value; f.cat = U.$('#fCat').value; f.period = U.$('#fPeriod').value; this.list(); };
-    ['fType', 'fCat', 'fPeriod'].forEach((id) => U.$('#' + id).onchange = upd);
-    U.$('#fQ').oninput = upd;
-    U.$('#exportCsv').onclick = () => this.exportCsv();
-    this.list();
-  },
-  filtered() {
-    const f = this.f;
-    let from = null, to = null;
-    if (f.period === 'cycle') { const c = Sel.cycle(); from = c.start; to = c.end; }
-    else if (f.period === 'prev') { const c = Sel.prevCycle(); from = c.start; to = c.end; }
-    else if (f.period !== 'all') from = U.iso(U.addDays(U.today(), -(+f.period - 1)));
-    const q = U.norm(f.q);
-    return Store.state.transactions.filter((t) => (!from || t.date >= from) && (!to || t.date <= to) && (f.type === 'all' || t.type === f.type) && (f.cat === 'all' || t.category === f.cat) && (!q || U.norm(t.note + ' ' + catInfo(t.category).name).includes(q)))
+  render() {
+    const r = UI.monthRange(this.year, this.month);
+    const txs = Store.state.transactions.filter((t) => t.date >= r.start && t.date <= r.end);
+    const totalInc = U.sum(txs.filter((t) => t.type === 'income'), (t) => t.amount);
+    const totalExp = U.sum(txs.filter((t) => t.type !== 'income'), (t) => t.amount);
+    const net = totalInc - totalExp;
+
+    // Daily sums map
+    const dayInc = {}, dayExp = {};
+    txs.forEach((t) => {
+      if (t.type === 'income') dayInc[t.date] = (dayInc[t.date] || 0) + t.amount;
+      else dayExp[t.date] = (dayExp[t.date] || 0) + t.amount;
+    });
+
+    // Build calendar cells (Mon..Sun)
+    const first = new Date(this.year, this.month, 1);
+    const startOffset = (first.getDay() + 6) % 7; // Mon=0
+    const daysInMonth = new Date(this.year, this.month + 1, 0).getDate();
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+    const todayStr = U.todayISO();
+    const cells = [];
+    for (let i = 0; i < totalCells; i++) {
+      const d = new Date(this.year, this.month, 1 - startOffset + i);
+      const ds = U.iso(d);
+      const other = d.getMonth() !== this.month;
+      const inc = dayInc[ds] || 0;
+      const exp = dayExp[ds] || 0;
+      cells.push(`<div class="cal-cell ${other ? 'other' : ''} ${ds === todayStr ? 'today' : ''} ${ds === this.selectedDate ? 'sel' : ''}" data-day="${ds}">
+        <span class="daynum">${d.getDate()}</span>
+        ${inc ? `<span class="ci">+${U.short(inc)}</span>` : ''}
+        ${exp ? `<span class="ce">-${U.short(exp)}</span>` : ''}
+      </div>`);
+    }
+
+    const q = U.norm(this.searchQ);
+    const visibleTxs = txs
+      .filter((t) => (!this.selectedDate || t.date === this.selectedDate) && (!q || U.norm(t.note + ' ' + catInfo(t.category).name).includes(q)))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  },
-  list() {
-    const items = this.filtered();
-    const out = U.sum(items.filter((t) => t.type === 'expense'), (t) => t.amount);
-    const inc = U.sum(items.filter((t) => t.type === 'income'), (t) => t.amount);
-    const sav = U.sum(items.filter((t) => t.type === 'saving'), (t) => t.amount);
-    U.$('#txSummary').innerHTML = `<span class="chip">${items.length} giao dịch</span><span class="chip danger">Chi: ${U.vnd(out)}</span><span class="chip success">Thu: ${U.vnd(inc)}</span>${sav ? `<span class="chip primary">Tiết kiệm: ${U.vnd(sav)}</span>` : ''}<span class="chip ${inc - out - sav >= 0 ? 'success' : 'danger'}">Ròng: ${U.vnd(inc - out - sav, { sign: true })}</span>`;
+
     const byDay = {};
-    items.forEach((t) => (byDay[t.date] = byDay[t.date] || []).push(t));
-    const box = U.$('#txList');
-    box.innerHTML = Object.keys(byDay).length ? Object.entries(byDay).slice(0, 60).map(([d, ts]) => {
-      const net = U.sum(ts, (t) => (t.type === 'income' ? t.amount : -t.amount));
-      return `<div class="day-head"><span>${U.relDay(d) === 'Hôm nay' || U.relDay(d) === 'Hôm qua' ? U.relDay(d) + ' • ' : ''}${U.fmtDate(d, true)}/${U.parse(d).getFullYear()}</span><span class="${net >= 0 ? 'pos' : ''}">${U.vnd(net, { sign: net > 0 })}</span></div>${ts.map((t) => UI.txRow(t)).join('')}`;
-    }).join('') : UI.empty('🔍', 'Không có giao dịch phù hợp');
+    visibleTxs.forEach((t) => (byDay[t.date] = byDay[t.date] || []).push(t));
+
+    return `
+      <div class="period-bar">
+        <button class="period-nav" id="calPrev">‹</button>
+        <div class="period-pill" id="calToday">${r.label} <span class="sub">${r.sub}</span></div>
+        <button class="period-nav" id="calNext">›</button>
+      </div>
+
+      ${this.searchQ ? `<div class="chips" style="margin-bottom:8px"><span class="chip info">Tìm: "${U.esc(this.searchQ)}"</span><button class="chip click" id="calClearQ">✕ Xóa lọc</button></div>` : ''}
+
+      <div class="cal-summary">
+        <div><div class="lbl">Thu nhập</div><div class="val pos">+${U.vnd(totalInc)}</div></div>
+        <div><div class="lbl">Chi tiêu</div><div class="val neg">-${U.vnd(totalExp)}</div></div>
+        <div><div class="lbl">Tổng</div><div class="val">${U.vnd(net, { sign: true })}</div></div>
+      </div>
+
+      <div class="cal-grid">
+        ${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => `<div class="cal-wd">${w}</div>`).join('')}
+        ${cells.join('')}
+      </div>
+
+      ${this.selectedDate ? `<div class="chips" style="margin-bottom:6px"><span class="chip primary">Ngày ${U.fmtDateFull(this.selectedDate)}</span><button class="chip click" id="calClearDay">Xem cả tháng</button></div>` : ''}
+
+      <div class="list">
+        ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, ts]) => {
+          const dNet = U.sum(ts, (t) => (t.type === 'income' ? t.amount : -t.amount));
+          return `<div class="day-head"><span>${U.fmtDateInput(d)}</span><span class="${dNet >= 0 ? 'pos' : 'neg'}">${U.vnd(dNet, { sign: true })}</span></div>${ts.map((t) => UI.txRow(t)).join('')}`;
+        }).join('') : UI.empty('📅', 'Không có giao dịch trong khoảng này')}
+      </div>`;
   },
-  exportCsv() {
-    const rows = [['Ngày', 'Loại', 'Danh mục', 'Nội dung', 'Số tiền', 'Nguồn']].concat(this.filtered().map((t) => [t.date, t.type, catInfo(t.category).name, t.note, t.amount, t.source]));
-    const csv = '\ufeff' + rows.map((r) => r.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    App.download(`giao-dich-${U.todayISO()}.csv`, csv, 'text/csv');
+  mount(root) {
+    U.$('#calPrev', root).onclick = () => { this.month--; if (this.month < 0) { this.month = 11; this.year--; } this.selectedDate = null; App.render(); };
+    U.$('#calNext', root).onclick = () => { this.month++; if (this.month > 11) { this.month = 0; this.year++; } this.selectedDate = null; App.render(); };
+    U.$('#calToday', root).onclick = () => { this.year = U.today().getFullYear(); this.month = U.today().getMonth(); this.selectedDate = null; App.render(); };
+    U.$$('[data-day]', root).forEach((el) => el.onclick = () => {
+      this.selectedDate = this.selectedDate === el.dataset.day ? null : el.dataset.day;
+      App.render();
+    });
+    if (U.$('#calClearDay', root)) U.$('#calClearDay', root).onclick = () => { this.selectedDate = null; App.render(); };
+    if (U.$('#calClearQ', root)) U.$('#calClearQ', root).onclick = () => { this.searchQ = ''; App.render(); };
+    U.$('#calSearchBtn').onclick = () => {
+      const q = prompt('Tìm giao dịch theo nội dung hoặc danh mục:', this.searchQ);
+      if (q !== null) { this.searchQ = q.trim(); App.render(); }
+    };
   },
 };
 
-/* ===================== NGÂN SÁCH ===================== */
-Views.budget = {
-  title: 'Ngân sách thông minh',
-  sub: () => { const c = Sel.cycle(); return `Chu kỳ ${U.fmtDate(c.start)} – ${U.fmtDate(c.end)} • đã qua ${U.pct(c.progress)}`; },
-  render() {
-    const s = Store.state, c = Sel.cycle();
-    const ruleId = s.budget.rule, rule = BUDGET_RULES[ruleId];
-    const income = Sel.monthlyIncome();
-    const buckets = AI.bucketStatus(ruleId);
-    const byCat = Sel.spendByCat(c.start, c.end);
-    const lim = s.budget.categoryLimits;
-    const sugg = AI.suggestCategoryLimits(ruleId);
-    const totalLim = U.sum(Object.values(lim));
+/* ===================== 4. BÁO CÁO (Image 4) ===================== */
+Views.report = {
+  mode: 'month', // 'month' | 'year'
+  tab: 'expense', // 'expense' | 'income'
+  year: U.today().getFullYear(),
+  month: U.today().getMonth(),
+  dockTab: 'report',
+  appbar() {
     return `
-    <div class="grid g-main">
-      <div class="card">
-        <div class="card-head"><div><h3>🎯 Quy tắc phân bổ</h3><div class="card-sub">AI đề xuất hạn mức dựa trên thu nhập/trợ cấp và thói quen chi tiêu 60 ngày qua</div></div>
-          <div class="seg" id="ruleSeg">${Object.entries(BUDGET_RULES).map(([k, r]) => `<button data-rule="${k}" class="${k === ruleId ? 'active' : ''}">${r.name}</button>`).join('')}</div></div>
-        <div class="alert info"><div class="alert-icon">💡</div><div><div class="alert-title">${rule.name}</div><div class="alert-text">${rule.desc}. Thu nhập hằng tháng: <b>${U.vnd(income)}</b> (${s.settings.incomes.map((i) => `${i.name} ${U.short(i.amount)}`).join(' + ') || 'chưa thiết lập'}) – <a href="#/settings">sửa</a></div></div></div>
-        <div class="grid g-3 mt">${buckets.map((b) => `<div class="bucket">
-          <div class="bucket-top"><div class="bucket-icon" style="background:${b.color}22">${b.icon}</div><div><div class="bold">${b.name}</div><div class="tiny muted">${b.saving ? 'Chuyển vào hũ tiết kiệm' : (b.cats ? b.cats.map((x) => CATEGORIES[x].name) : b.groups.map((g) => GROUPS[g].name)).join(', ')}</div></div></div>
-          <div class="goal-amt"><span class="bold">${U.vnd(b.spent)}</span><span class="muted small">/ ${U.vnd(b.limit)}</span></div>
-          ${UI.progress(b.ratio, b.saving ? b.color : null, b.saving ? null : c.progress)}
-          <div class="tiny muted mt-sm">${b.saving ? (b.ratio >= 1 ? '🎉 Đã đạt mục tiêu tiết kiệm' : `Còn cần trích ${U.vnd(b.limit - b.spent)}`) : b.ratio > c.progress * 1.1 ? `<span class="neg">⚠️ Tiêu nhanh hơn tiến độ thời gian</span>` : `<span class="pos">✓ Trong tầm kiểm soát</span> • còn ${U.vnd(Math.max(0, b.limit - b.spent))}`}</div>
-        </div>`).join('')}</div>
+      <div class="appbar-slot"><a href="#/ocr" class="circle-btn" title="Quét hóa đơn">${Icons.svg('scan', 'currentColor', 20)}</a></div>
+      <div class="seg-pill" id="repModeSeg">
+        <button data-m="month" class="${this.mode === 'month' ? 'active' : ''}">Hàng Tháng</button>
+        <button data-m="year" class="${this.mode === 'year' ? 'active' : ''}">Hàng Năm</button>
       </div>
-      <div class="card">
-        <div class="card-head"><h3>🥧 Phân bổ đề xuất</h3></div>
-        <div class="chart-box sm"><canvas id="chAlloc"></canvas></div>
-        <div class="kv mt"><span>Tổng hạn mức chi tiêu</span><b>${U.vnd(totalLim)}</b></div>
-        <div class="kv"><span>Dành cho tiết kiệm</span><b class="pos">${U.vnd(Math.max(0, income - totalLim))}</b></div>
-        <div class="kv"><span>Có thể tiêu mỗi ngày</span><b>${U.vnd(totalLim / c.total)}</b></div>
+      <div class="appbar-slot right"><a href="#/calendar" class="circle-btn" title="Tìm kiếm giao dịch">${Icons.svg('search', 'currentColor', 19)}</a></div>`;
+  },
+  render() {
+    const r = this.mode === 'month' ? UI.monthRange(this.year, this.month) : UI.yearRange(this.year);
+    const txs = Store.state.transactions.filter((t) => t.date >= r.start && t.date <= r.end);
+    const totalExp = U.sum(txs.filter((t) => t.type !== 'income'), (t) => t.amount);
+    const totalInc = U.sum(txs.filter((t) => t.type === 'income'), (t) => t.amount);
+    const net = totalInc - totalExp;
+
+    const listTxs = txs.filter((t) => (this.tab === 'income' ? t.type === 'income' : t.type !== 'income'));
+    const byCat = {};
+    listTxs.forEach((t) => { byCat[t.category] = (byCat[t.category] || 0) + t.amount; });
+    const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    const tabTotal = U.sum(rows, (x) => x[1]);
+    const hs = AI.healthScore();
+
+    return `
+      <div class="period-bar">
+        <button class="period-nav" id="repPrev">‹</button>
+        <div class="period-pill">${r.label} <span class="sub">${r.sub}</span></div>
+        <button class="period-nav" id="repNext">›</button>
       </div>
-    </div>
-    <div class="card mt">
-      <div class="card-head"><div><h3>🏷️ Hạn mức theo danh mục</h3><div class="card-sub">Vạch dọc là tiến độ thời gian của chu kỳ. Chỉnh trực tiếp số tiền để thay đổi.</div></div>
-        <div class="chips"><button class="btn btn-sm" id="applySugg">✨ Áp dụng đề xuất AI</button><button class="btn btn-sm btn-primary" id="saveLim">💾 Lưu hạn mức</button></div></div>
-      ${Object.entries(GROUPS).map(([g, G]) => `<div class="day-head"><span style="color:${G.color}">${G.name}</span><span>${G.desc}</span></div>
-        ${Object.entries(CATEGORIES).filter(([, cc]) => cc.group === g).map(([k, cc]) => { const sp = byCat[k] || 0, L = lim[k] || 0; return `<div class="cat-limit">
-          <div class="row-icon" style="width:34px;height:34px;background:${cc.color}22;font-size:16px">${cc.icon}</div>
-          <div><div class="bold">${cc.name}</div><div class="tiny muted">Đã chi ${U.vnd(sp)}${sugg[k] && sugg[k] !== L ? ` • AI gợi ý ${U.short(sugg[k])}` : ''}</div></div>
-          <div class="progress-cell">${UI.progress(L ? sp / L : sp ? 1 : 0, null, c.progress)}<div class="tiny muted" style="margin-top:3px">${L ? `${U.pct(sp / L)} • ${sp > L ? `<span class="neg">vượt ${U.vnd(sp - L)}</span>` : `còn ${U.vnd(L - sp)}`}` : 'Chưa đặt hạn mức'}</div></div>
-          <input class="input" type="number" step="10000" min="0" data-lim="${k}" value="${L}" />
-        </div>`; }).join('')}`).join('')}
-    </div>`;
+
+      <div class="rep-box-grid">
+        <div class="rep-box"><span class="lbl">Chi tiêu</span><span class="val neg">-${U.vnd(totalExp)}</span></div>
+        <div class="rep-box"><span class="lbl">Thu nhập</span><span class="val pos">+${U.vnd(totalInc)}</span></div>
+        <div class="rep-box full"><span class="lbl">Thu chi</span><span class="val">${U.vnd(net, { sign: net !== 0 })}</span></div>
+      </div>
+
+      <div class="underline-tabs" id="repTabSeg">
+        <button data-t="expense" class="${this.tab === 'expense' ? 'active' : ''}">Chi tiêu</button>
+        <button data-t="income" class="${this.tab === 'income' ? 'active inc' : ''}">Thu nhập</button>
+      </div>
+
+      ${rows.length ? `<div class="donut-wrap"><canvas id="chReportDonut"></canvas></div>` : UI.empty('📊', 'Chưa có dữ liệu trong kỳ này')}
+
+      <div>
+        ${rows.map(([cat, amt]) => {
+          const c = catInfo(cat);
+          const pct = tabTotal ? ((amt / tabTotal) * 100).toFixed(1) : '0.0';
+          return `<div class="rep-cat-row" data-drill="${cat}">
+            ${catSvg(cat, 22)}
+            <div class="name">${U.esc(c.name)}</div>
+            <div class="amt">${U.vnd(amt)}</div>
+            <div class="pct">${pct} %</div>
+            <span class="muted">${Icons.svg('chevron', 'currentColor', 16)}</span>
+          </div>`;
+        }).join('')}
+      </div>
+
+      <div class="card mt">
+        <div class="card-head">
+          <div><h3>🩺 Điểm sức khỏe tài chính</h3><div class="card-sub">Số dư ví hiện tại: ${U.vnd(Sel.balance())}</div></div>
+          <span class="chip ${hs.level.id === 'safe' ? 'success' : hs.level.id === 'warn' ? 'warn' : 'danger'}">${hs.level.name}</span>
+        </div>
+        ${UI.gauge(hs.score, hs.level.color)}
+        <div class="mt-sm">${hs.parts.map((p) => `<div class="kv"><span>${p.name}</span><b>${Math.round(p.value)}/${p.max}</b></div>`).join('')}</div>
+      </div>`;
   },
   mount(root) {
-    U.$$('#ruleSeg button', root).forEach((b) => b.onclick = () => {
-      Store.state.budget.rule = b.dataset.rule;
-      Store.state.budget.categoryLimits = AI.suggestCategoryLimits(b.dataset.rule);
-      Store.save(); App.toast(`🎯 Đã chuyển sang ${BUDGET_RULES[b.dataset.rule].name} và cập nhật hạn mức`); App.render();
+    U.$$('#repModeSeg button').forEach((b) => b.onclick = () => { this.mode = b.dataset.m; App.render(); });
+    U.$$('#repTabSeg button', root).forEach((b) => b.onclick = () => { this.tab = b.dataset.t; App.render(); });
+    U.$('#repPrev', root).onclick = () => {
+      if (this.mode === 'year') this.year--;
+      else { this.month--; if (this.month < 0) { this.month = 11; this.year--; } }
+      App.render();
+    };
+    U.$('#repNext', root).onclick = () => {
+      if (this.mode === 'year') this.year++;
+      else { this.month++; if (this.month > 11) { this.month = 0; this.year++; } }
+      App.render();
+    };
+
+    const r = this.mode === 'month' ? UI.monthRange(this.year, this.month) : UI.yearRange(this.year);
+    const listTxs = Store.state.transactions.filter((t) => t.date >= r.start && t.date <= r.end && (this.tab === 'income' ? t.type === 'income' : t.type !== 'income'));
+    const byCat = {};
+    listTxs.forEach((t) => { byCat[t.category] = (byCat[t.category] || 0) + t.amount; });
+    const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+
+    if (rows.length && U.$('#chReportDonut', root)) {
+      Charts.make(U.$('#chReportDonut', root), {
+        type: 'doughnut',
+        data: {
+          labels: rows.map(([k]) => catInfo(k).name),
+          datasets: [{
+            data: rows.map(([, v]) => v),
+            backgroundColor: rows.map(([k]) => catInfo(k).color),
+            borderColor: Charts.css('--bg'),
+            borderWidth: 2,
+          }],
+        },
+        options: {
+          maintainAspectRatio: false,
+          cutout: '46%',
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${U.vnd(ctx.parsed)}` } },
+          },
+        },
+      });
+    }
+
+    U.$$('[data-drill]', root).forEach((row) => row.onclick = () => {
+      const cat = row.dataset.drill;
+      const items = listTxs.filter((t) => t.category === cat).sort((a, b) => b.date.localeCompare(a.date));
+      App.openModal(`${catInfo(cat).name} (${r.label})`, `<div class="list">${items.map((t) => UI.txRow(t, { showDate: true })).join('')}</div>`);
     });
-    U.$('#applySugg').onclick = () => { Store.state.budget.categoryLimits = AI.suggestCategoryLimits(Store.state.budget.rule); Store.save(); App.toast('✨ Đã áp dụng hạn mức AI đề xuất'); App.render(); };
-    U.$('#saveLim').onclick = () => { U.$$('[data-lim]', root).forEach((i) => { Store.state.budget.categoryLimits[i.dataset.lim] = Math.max(0, +i.value || 0); }); Store.save(); App.toast('💾 Đã lưu hạn mức'); App.render(); };
-    const buckets = AI.bucketStatus();
-    Charts.make(U.$('#chAlloc'), {
-      type: 'doughnut',
-      data: { labels: buckets.map((b) => b.name), datasets: [{ data: buckets.map((b) => b.limit), backgroundColor: buckets.map((b) => b.color), borderWidth: 0 }] },
-      options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${U.vnd(ctx.parsed)}` } } } },
+  },
+};
+
+/* ===================== 5. NGÂN SÁCH (Image 3) ===================== */
+Views.budget = {
+  year: U.today().getFullYear(),
+  month: U.today().getMonth(),
+  dockTab: 'budget',
+  appbar() {
+    return `
+      <div class="appbar-slot"><a href="#/ocr" class="circle-btn" title="Quét hóa đơn">${Icons.svg('scan', 'currentColor', 20)}</a></div>
+      <div class="appbar-title">Ngân sách</div>
+      <div class="appbar-slot right"><button class="circle-btn" id="bgtRuleBtn" title="Quy tắc ngân sách thông minh 50/30/20 & 6 chiếc lọ">${Icons.svg('sliders', 'currentColor', 19)}</button></div>`;
+  },
+  render() {
+    const r = UI.monthRange(this.year, this.month);
+    const byCat = Sel.spendByCat(r.start, r.end);
+    const lim = Store.state.budget.categoryLimits || {};
+    const cats = allCategories('expense');
+
+    const totalBudget = U.sum(Object.keys(cats), (k) => lim[k] || 0);
+    const totalSpent = U.sum(Object.keys(cats), (k) => byCat[k] || 0);
+    const totalRem = totalBudget - totalSpent;
+    const totalPct = totalBudget ? Math.round((totalSpent / totalBudget) * 100) : 0;
+
+    // Hiển thị các danh mục đã có hạn mức hoặc đã chi trước, sau đó các danh mục còn lại
+    const ordered = Object.entries(cats).sort((a, b) => {
+      const sa = (lim[a[0]] || 0) + (byCat[a[0]] || 0);
+      const sb = (lim[b[0]] || 0) + (byCat[b[0]] || 0);
+      if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
+      return (lim[b[0]] || 0) - (lim[a[0]] || 0);
     });
+
+    return `
+      <div class="period-bar">
+        <button class="period-nav" id="bgtPrev">‹</button>
+        <div class="period-pill">${r.label} <span class="sub">${r.sub}</span></div>
+        <button class="period-nav" id="bgtNext">›</button>
+      </div>
+
+      <div class="bgt-item" id="bgtTotalRow">
+        <div class="bgt-top">
+          <div class="bgt-name">Tổng ngân sách</div>
+          <div class="bgt-rem">Còn lại:<b class="${totalRem < 0 ? 'neg' : ''}">${U.vnd(totalRem)}</b></div>
+        </div>
+        <div class="bgt-bar-row">
+          <div class="bgt-track"><div class="bgt-fill ${totalPct > 100 ? 'over' : ''}" style="width:${U.clamp(totalPct, 0, 100)}%"></div></div>
+          <div class="bgt-pct">${totalPct} %</div>
+          <span class="muted">${Icons.svg('chevron', 'currentColor', 16)}</span>
+        </div>
+        <div class="bgt-foot">
+          <span>Ngân sách ${U.vnd(totalBudget)}</span>
+          <span>Chi tiêu ${U.vnd(totalSpent)}</span>
+        </div>
+      </div>
+
+      ${ordered.map(([k, c]) => {
+        const L = lim[k] || 0;
+        const sp = byCat[k] || 0;
+        const rem = L - sp;
+        const pct = L ? Math.round((sp / L) * 100) : (sp ? 100 : 0);
+        return `<div class="bgt-item" data-bgt-cat="${k}">
+          <div class="bgt-top">
+            <div class="bgt-name">${Icons.svg(c.icon || 'other', c.color || '#94a3b8', 22)} ${U.esc(c.name)}</div>
+            <div class="bgt-rem">Còn lại:<b class="${rem < 0 ? 'neg' : ''}">${U.vnd(rem)}</b></div>
+          </div>
+          <div class="bgt-bar-row">
+            <div class="bgt-track"><div class="bgt-fill ${pct > 100 ? 'over' : ''}" style="width:${U.clamp(pct, 0, 100)}%"></div></div>
+            <div class="bgt-pct">${pct} %</div>
+            <span class="muted">${Icons.svg('chevron', 'currentColor', 16)}</span>
+          </div>
+          <div class="bgt-foot">
+            <span>Ngân sách ${U.vnd(L)}</span>
+            <span>Chi tiêu ${U.vnd(sp)}</span>
+          </div>
+        </div>`;
+      }).join('')}`;
+  },
+  mount(root) {
+    U.$('#bgtPrev', root).onclick = () => { this.month--; if (this.month < 0) { this.month = 11; this.year--; } App.render(); };
+    U.$('#bgtNext', root).onclick = () => { this.month++; if (this.month > 11) { this.month = 0; this.year++; } App.render(); };
+    U.$('#bgtRuleBtn').onclick = () => this.openRuleModal();
+    U.$('#bgtTotalRow', root).onclick = () => this.openRuleModal();
+    U.$$('[data-bgt-cat]', root).forEach((el) => el.onclick = () => this.openCatLimitModal(el.dataset.bgtCat));
+  },
+  openCatLimitModal(cat) {
+    const c = catInfo(cat);
+    const cur = Store.state.budget.categoryLimits[cat] || 0;
+    const sugg = AI.suggestCategoryLimits(Store.state.budget.rule)[cat] || 0;
+    App.openModal(`Ngân sách: ${c.name}`, `
+      <form id="bgtOneForm">
+        <div class="field"><label>Hạn mức hàng tháng (đ)</label><input class="input" name="limit" type="number" step="10000" min="0" value="${cur}" autofocus /></div>
+        ${sugg ? `<div class="small muted mt-sm">✨ AI gợi ý theo quy tắc ${BUDGET_RULES[Store.state.budget.rule].name}: <b>${U.vnd(sugg)}</b></div>` : ''}
+        <div class="form-actions"><button type="button" class="btn" data-close>Hủy</button><button class="btn btn-primary">💾 Lưu hạn mức</button></div>
+      </form>`);
+    U.$('#bgtOneForm').onsubmit = (e) => {
+      e.preventDefault();
+      Store.state.budget.categoryLimits[cat] = Math.max(0, Math.round(+new FormData(e.target).get('limit') || 0));
+      Store.save();
+      App.closeModal();
+      App.toast(`✅ Đã cập nhật ngân sách ${c.name}`);
+      App.render();
+    };
+  },
+  openRuleModal() {
+    const ruleId = Store.state.budget.rule;
+    const buckets = AI.bucketStatus(ruleId);
+    App.openModal('Thiết lập ngân sách thông minh', `
+      <div class="small muted" style="margin-bottom:10px">Thu nhập định kỳ: <b style="color:var(--text)">${U.vnd(Sel.monthlyIncome())}/tháng</b></div>
+      <div class="seg-pill" id="ruleModalSeg" style="width:100%;display:grid;grid-template-columns:1fr 1fr">
+        ${Object.entries(BUDGET_RULES).map(([k, r]) => `<button type="button" data-r="${k}" class="${k === ruleId ? 'active' : ''}">${r.name}</button>`).join('')}
+      </div>
+      <div class="mt">
+        ${buckets.map((b) => `<div class="kv"><span>${b.icon} ${b.name}</span><b>${U.vnd(b.limit)}</b></div>`).join('')}
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn" data-close>Đóng</button>
+        <button type="button" class="btn btn-primary" id="applyRuleAI">✨ Áp dụng đề xuất AI</button>
+      </div>`);
+    let chosen = ruleId;
+    U.$$('#ruleModalSeg button').forEach((b) => b.onclick = () => {
+      chosen = b.dataset.r;
+      Store.state.budget.rule = chosen;
+      Store.state.budget.categoryLimits = AI.suggestCategoryLimits(chosen);
+      Store.save();
+      App.closeModal();
+      App.toast(`🎯 Đã áp dụng ${BUDGET_RULES[chosen].name}`);
+      App.render();
+    });
+    U.$('#applyRuleAI').onclick = () => {
+      Store.state.budget.categoryLimits = AI.suggestCategoryLimits(chosen);
+      Store.save();
+      App.closeModal();
+      App.toast('✨ Đã cập nhật hạn mức theo đề xuất AI');
+      App.render();
+    };
   },
 };

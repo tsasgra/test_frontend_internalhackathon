@@ -1,84 +1,38 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SmartWallet – Quản lý chi tiêu thông minh cho sinh viên</title>
-  <meta name="description" content="Ứng dụng quản lý chi tiêu cá nhân với AI: nhập liệu OCR, ngôn ngữ tự nhiên, ngân sách 50/30/20, kiểm soát BNPL, dự báo dòng tiền và cố vấn tài chính." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SmartWallet – Sổ Thu Chi Thông Minh</title>
+  <meta name="description" content="Ứng dụng quản lý chi tiêu cá nhân giao diện tối giản chuẩn OLED tích hợp AI OCR, ngôn ngữ tự nhiên, ngân sách, kiểm soát BNPL và cố vấn tài chính." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💸</text></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
   <script>
-    // apply theme early to avoid flash
-    try { const t = JSON.parse(localStorage.getItem('smartwallet_v1') || '{}')?.settings?.theme; if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try {
+      const saved = JSON.parse(localStorage.getItem('smartwallet_v1') || '{}');
+      document.documentElement.dataset.theme = saved?.settings?.theme || 'dark';
+    } catch (e) { document.documentElement.dataset.theme = 'dark'; }
   </script>
 </head>
 <body>
-  <div class="app">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <div class="brand-logo">💸</div>
-        <div>
-          <div class="brand-name">SmartWallet</div>
-          <div class="brand-sub">Người bạn tài chính</div>
-        </div>
-      </div>
-      <nav class="nav" id="nav">
-        <div class="nav-section">Tổng quan</div>
-        <a href="#/dashboard" data-route="dashboard"><span class="ni">📊</span><span>Bảng điều khiển</span></a>
-        <a href="#/add" data-route="add"><span class="ni">✨</span><span>Nhập chi tiêu</span></a>
-        <a href="#/transactions" data-route="transactions"><span class="ni">🧾</span><span>Giao dịch</span></a>
-        <div class="nav-section">Kế hoạch</div>
-        <a href="#/budget" data-route="budget"><span class="ni">🎯</span><span>Ngân sách</span></a>
-        <a href="#/debts" data-route="debts"><span class="ni">📅</span><span>Nợ &amp; Định kỳ</span><span class="nav-badge" id="debtBadge" hidden></span></a>
-        <a href="#/check" data-route="check"><span class="ni">🛡️</span><span>Kiểm tra trước khi mua</span></a>
-        <a href="#/forecast" data-route="forecast"><span class="ni">📈</span><span>Dự báo dòng tiền</span></a>
-        <div class="nav-section">Đồng hành</div>
-        <a href="#/advisor" data-route="advisor"><span class="ni">🤖</span><span>Cố vấn AI</span><span class="nav-badge warn" id="alertBadge" hidden></span></a>
-        <a href="#/goals" data-route="goals"><span class="ni">🐷</span><span>Hũ tiết kiệm</span></a>
-        <a href="#/vault" data-route="vault"><span class="ni">🗄️</span><span>Kho lưu trữ</span></a>
-        <a href="#/settings" data-route="settings"><span class="ni">⚙️</span><span>Cài đặt</span></a>
-      </nav>
-      <div class="sidebar-foot">
-        <div class="mini-balance">
-          <div class="muted small">Số dư ví</div>
-          <div class="mini-balance-value" id="sideBalance">—</div>
-          <div class="tiny" id="syncBadge" style="margin-top:6px;opacity:.9">⏳ Đang kết nối…</div>
-        </div>
-      </div>
-    </aside>
-
-    <div class="main">
-      <header class="topbar">
-        <button class="icon-btn only-mobile" id="menuBtn" aria-label="Mở menu">☰</button>
-        <div class="topbar-title">
-          <h1 id="pageTitle">Bảng điều khiển</h1>
-          <div class="muted small" id="pageSub"></div>
-        </div>
-        <div class="topbar-actions">
-          <button class="btn btn-primary" id="quickAddBtn">＋ <span class="hide-sm">Ghi nhanh</span></button>
-          <button class="icon-btn" id="themeBtn" title="Đổi giao diện" aria-label="Đổi giao diện">🌙</button>
-          <button class="icon-btn notif" id="notifBtn" title="Thông báo" aria-label="Thông báo">🔔<span class="dot" id="notifDot" hidden></span></button>
-          <div class="notif-panel" id="notifPanel" hidden></div>
-        </div>
-      </header>
-      <main class="view" id="view" tabindex="-1"></main>
-    </div>
+  <div class="shell">
+    <header class="appbar" id="appbar"></header>
+    <main class="view" id="view" tabindex="-1"></main>
+    <nav class="dock" id="dock" aria-label="Điều hướng chính">
+      <a href="#/input" data-route="input" id="nav-input"></a>
+      <a href="#/calendar" data-route="calendar" id="nav-calendar"></a>
+      <a href="#/report" data-route="report" id="nav-report"></a>
+      <a href="#/budget" data-route="budget" id="nav-budget"></a>
+      <a href="#/more" data-route="more" id="nav-more"></a>
+    </nav>
   </div>
-
-  <nav class="bottom-nav" id="bottomNav">
-    <a href="#/dashboard" data-route="dashboard"><span>📊</span>Tổng quan</a>
-    <a href="#/transactions" data-route="transactions"><span>🧾</span>Giao dịch</a>
-    <a href="#/add" data-route="add" class="fab"><span>＋</span></a>
-    <a href="#/debts" data-route="debts"><span>📅</span>Nợ</a>
-    <a href="#/advisor" data-route="advisor"><span>🤖</span>Cố vấn</a>
-  </nav>
 
   <div class="modal-backdrop" id="modal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
-      <div class="modal-head"><h3 id="modalTitle"></h3><button class="icon-btn" data-close aria-label="Đóng">✕</button></div>
+      <div class="modal-head"><h3 id="modalTitle"></h3><button class="circle-btn sm" data-close aria-label="Đóng">✕</button></div>
       <div class="modal-body" id="modalBody"></div>
     </div>
   </div>
@@ -86,6 +40,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="js/utils.js"></script>
+  <script src="js/icons.js"></script>
   <script src="js/api.js"></script>
   <script src="js/data.js"></script>
   <script src="js/ai.js"></script>

@@ -9,27 +9,61 @@ const GROUPS = {
 };
 
 const CATEGORIES = {
-  food:          { name: 'Ăn uống',          icon: '🍜', group: 'essential', color: '#f97316' },
-  transport:     { name: 'Đi lại',           icon: '🛵', group: 'essential', color: '#0ea5e9' },
-  health:        { name: 'Sức khỏe',         icon: '💊', group: 'essential', color: '#14b8a6' },
-  housing:       { name: 'Nhà ở',            icon: '🏠', group: 'fixed',     color: '#8b5cf6' },
-  bills:         { name: 'Hóa đơn & Dịch vụ', icon: '💡', group: 'fixed',     color: '#6366f1' },
-  debt:          { name: 'Trả nợ / Trả góp', icon: '💳', group: 'fixed',     color: '#64748b' },
-  education:     { name: 'Học tập',          icon: '📚', group: 'education', color: '#10b981' },
-  shopping:      { name: 'Mua sắm',          icon: '🛍️', group: 'leisure',   color: '#ec4899' },
-  entertainment: { name: 'Giải trí',         icon: '🎮', group: 'leisure',   color: '#f43f5e' },
-  social:        { name: 'Quà tặng & Xã giao', icon: '🎁', group: 'leisure', color: '#eab308' },
-  other:         { name: 'Khác',             icon: '📦', group: 'essential', color: '#94a3b8' },
+  food:          { name: 'Ăn uống',            icon: 'food',          group: 'essential', color: '#ea580c' },
+  daily:         { name: 'Chi tiêu hàng ngày', icon: 'daily',         group: 'essential', color: '#22c55e' },
+  clothes:       { name: 'Quần áo',            icon: 'clothes',       group: 'leisure',   color: '#6366f1' },
+  cosmetics:     { name: 'Mỹ phẩm',            icon: 'cosmetics',     group: 'leisure',   color: '#ec4899' },
+  social:        { name: 'Phí giao lưu',       icon: 'social',        group: 'leisure',   color: '#eab308' },
+  health:        { name: 'Y tế',               icon: 'health',        group: 'essential', color: '#34d399' },
+  education:     { name: 'Giáo dục',           icon: 'education',     group: 'education', color: '#f87171' },
+  bills:         { name: 'Tiền điện',          icon: 'bills',         group: 'fixed',     color: '#38bdf8' },
+  transport:     { name: 'Đi lại',             icon: 'transport',     group: 'essential', color: '#c27850' },
+  phone:         { name: 'Phí liên lạc',       icon: 'phone',         group: 'fixed',     color: '#94a3b8' },
+  housing:       { name: 'Tiền nhà',           icon: 'housing',       group: 'fixed',     color: '#f59e0b' },
+  club:          { name: 'Quỹ clb, lớp,...',   icon: 'club',          group: 'education', color: '#ef4444' },
+  shopping:      { name: 'Mua sắm',            icon: 'shopping',      group: 'leisure',   color: '#facc15' },
+  cafe:          { name: 'Cafe',               icon: 'cafe',          group: 'leisure',   color: '#d97706' },
+  parking:       { name: 'Gửi xe',             icon: 'parking',       group: 'essential', color: '#db2777' },
+  debt:          { name: 'Trả góp / BNPL',     icon: 'debt',          group: 'fixed',     color: '#a78bfa' },
+  entertainment: { name: 'Giải trí',           icon: 'entertainment', group: 'leisure',   color: '#f43f5e' },
+  other:         { name: 'Khác',               icon: 'other',         group: 'essential', color: '#94a3b8' },
 };
 
 const INCOME_CATEGORIES = {
-  allowance:    { name: 'Trợ cấp gia đình', icon: '👨‍👩‍👧', color: '#22c55e' },
-  salary:       { name: 'Lương làm thêm',   icon: '💼', color: '#16a34a' },
-  scholarship:  { name: 'Học bổng',         icon: '🎓', color: '#15803d' },
-  other_income: { name: 'Thu nhập khác',    icon: '💰', color: '#4ade80' },
+  allowance:    { name: 'Trợ cấp gia đình', icon: 'allowance',    color: '#3b82f6' },
+  salary:       { name: 'Lương làm thêm',   icon: 'salary',       color: '#22c55e' },
+  scholarship:  { name: 'Học bổng',         icon: 'scholarship',  color: '#06b6d4' },
+  other_income: { name: 'Thu nhập khác',    icon: 'other_income', color: '#a855f7' },
 };
 
-const catInfo = (id) => CATEGORIES[id] || INCOME_CATEGORIES[id] || (id === 'saving' ? { name: 'Tiết kiệm', icon: '🐷', color: '#a855f7' } : CATEGORIES.other);
+function getCustomCategories() {
+  return Store.state?.settings?.customCategories || {};
+}
+function getHiddenCategories() {
+  return Store.state?.settings?.hiddenCategories || [];
+}
+function allCategories(type = 'expense') {
+  const base = type === 'income' ? INCOME_CATEGORIES : CATEGORIES;
+  const custom = getCustomCategories();
+  const hidden = new Set(getHiddenCategories());
+  const out = {};
+  Object.entries(base).forEach(([k, v]) => {
+    if (!hidden.has(k)) out[k] = { ...v, ...(custom[k] || {}) };
+  });
+  Object.entries(custom).forEach(([k, v]) => {
+    if (!base[k] && (v.type || 'expense') === type && !hidden.has(k)) out[k] = v;
+  });
+  return out;
+}
+const catInfo = (id) => {
+  const custom = getCustomCategories()[id];
+  if (custom) return { ...(CATEGORIES[id] || INCOME_CATEGORIES[id] || { icon: 'other', color: '#94a3b8', group: 'essential' }), ...custom };
+  return CATEGORIES[id] || INCOME_CATEGORIES[id] || (id === 'saving' ? { name: 'Tiết kiệm', icon: 'saving', color: '#a855f7' } : CATEGORIES.other);
+};
+const catSvg = (id, size = 22) => {
+  const c = catInfo(id);
+  return window.Icons ? Icons.svg(c.icon || 'other', c.color || '#94a3b8', size) : '';
+};
 
 /* Quy tắc ngân sách: mỗi "bucket" gom nhiều nhóm danh mục */
 const BUDGET_RULES = {
@@ -262,7 +296,7 @@ const Seed = {
 
     const state = {
       version: 1,
-      settings: { name: 'Phong', initialBalance, cycleStartDay: 15, theme: document.documentElement.dataset.theme || 'light', incomes, remindDays: 3 },
+      settings: { name: 'Phong', initialBalance, cycleStartDay: 15, theme: document.documentElement.dataset.theme || 'dark', incomes, remindDays: 3 },
       budget: { rule: '503020', categoryLimits: {} },
       transactions: txs, debts, goals, chat: [], dismissed: [],
     };

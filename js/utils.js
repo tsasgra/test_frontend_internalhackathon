@@ -2,13 +2,13 @@
    utils.js – helpers: format, date, DOM, random
    ========================================================== */
 const U = (() => {
-  const nf = new Intl.NumberFormat('vi-VN');
+  const nf = new Intl.NumberFormat('en-US');
 
   const vnd = (n, opts = {}) => {
     const v = Math.round(Number(n) || 0);
-    const s = nf.format(Math.abs(v)) + '\u00a0₫';
-    if (opts.sign) return (v > 0 ? '+' : v < 0 ? '−' : '') + s;
-    return (v < 0 ? '−' : '') + s;
+    const s = nf.format(Math.abs(v)) + 'đ';
+    if (opts.sign) return (v > 0 ? '+' : v < 0 ? '-' : '') + s;
+    return (v < 0 ? '-' : '') + s;
   };
 
   // short format: 35k, 1,2tr
@@ -41,11 +41,13 @@ const U = (() => {
   const dayOfMonthClamped = (y, m, day) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
 
   const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const WD_FULL = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
   const fmtDate = (s, withWd = false) => {
     const d = typeof s === 'string' ? parse(s) : s;
     return (withWd ? WD[d.getDay()] + ', ' : '') + `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
   };
   const fmtDateFull = (s) => { const d = typeof s === 'string' ? parse(s) : s; return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
+  const fmtDateInput = (s) => { const d = typeof s === 'string' ? parse(s) : s; return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} (${WD_FULL[d.getDay()]})`; };
   const relDay = (s) => {
     const n = diffDays(s, today());
     if (n === 0) return 'Hôm nay';
@@ -74,5 +76,5 @@ const U = (() => {
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-  return { vnd, short, pct, clamp, pad, iso, parse, today, todayISO, addDays, addMonths, diffDays, endOfMonth, dayOfMonthClamped, fmtDate, fmtDateFull, relDay, norm, esc, cap, rng, uid, sum, mean, std, median, $, $$, WD };
+  return { vnd, short, pct, clamp, pad, iso, parse, today, todayISO, addDays, addMonths, diffDays, endOfMonth, dayOfMonthClamped, fmtDate, fmtDateFull, fmtDateInput, relDay, norm, esc, cap, rng, uid, sum, mean, std, median, $, $$, WD, WD_FULL };
 })();

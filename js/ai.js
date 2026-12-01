@@ -10,15 +10,22 @@
 const AI = (() => {
   /* ---------------- Từ khóa phân loại (đã bỏ dấu) ---------------- */
   const KEYWORDS = {
-    food: ['an sang', 'an trua', 'an toi', 'an vat', 'an', 'com', 'pho', 'bun', 'banh mi', 'banh cuon', 'xoi', 'chao', 'mi', 'mien', 'lau', 'nuong', 'do an', 'tra sua', 'cafe', 'ca phe', 'cf', 'coffee', 'highlands', 'phuc long', 'starbucks', 'nuoc mia', 'sinh to', 'kem', 'grabfood', 'shopeefood', 'baemin', 'sieu thi', 'di cho', 'rau', 'trung', 'thit', 'hoa qua', 'trai cay', 'banh', 'pizza', 'kfc', 'lotteria', 'mcdonald', 'ga ran', 'oc', 'che', 'nuoc', 'tra da', 'bia'],
-    transport: ['grab', 'be bike', 'xanh sm', 'gojek', 'taxi', 'xang', 'do xang', 'gui xe', 've xe', 'xe buyt', 'xe bus', 'bus', 'xe om', 'sua xe', 'rua xe', 've tau', 'may bay', 'thay nhot', 'vetc', 'phi cau duong'],
+    food: ['an sang', 'an trua', 'an toi', 'an vat', 'an', 'com', 'pho', 'bun', 'banh mi', 'banh cuon', 'xoi', 'chao', 'mi', 'mien', 'lau', 'nuong', 'do an', 'grabfood', 'shopeefood', 'baemin', 'sieu thi', 'di cho', 'rau', 'trung', 'thit', 'hoa qua', 'trai cay', 'banh', 'pizza', 'kfc', 'lotteria', 'mcdonald', 'ga ran', 'oc', 'che', 'bia'],
+    cafe: ['tra sua', 'cafe', 'ca phe', 'cf', 'coffee', 'highlands', 'phuc long', 'starbucks', 'nuoc mia', 'sinh to', 'tra da', 'matcha', 'bac xiu'],
+    daily: ['chi tieu hang ngay', 'nuoc giat', 'bot giat', 'giay ve sinh', 'dau goi', 'sua tam', 'kem danh rang', 'xa phong', 'tap hoa', 'do dung hang ngay'],
+    clothes: ['quan ao', 'ao', 'quan', 'vay', 'giay', 'dep', 'tui xach', 'hoodie', 'ao khoac', 'tat', 'mu'],
+    cosmetics: ['my pham', 'son', 'kem chong nang', 'sua rua mat', 'toner', 'serum', 'tay trang', 'nuoc hoa'],
+    parking: ['gui xe', 've gui xe', 'trong xe', 'bai xe'],
+    transport: ['grab', 'be bike', 'xanh sm', 'gojek', 'taxi', 'xang', 'do xang', 've xe', 'xe buyt', 'xe bus', 'bus', 'xe om', 'sua xe', 'rua xe', 've tau', 'may bay', 'thay nhot', 'vetc'],
     housing: ['tien tro', 'tien nha', 'thue nha', 'phong tro', 'tien phong', 'coc phong', 'ktx', 'ky tuc xa'],
-    bills: ['tien dien', 'tien nuoc', 'dien nuoc', 'internet', 'wifi', '4g', '5g', 'nap the', 'nap dien thoai', 'cuoc dien thoai', 'netflix', 'spotify', 'youtube premium', 'icloud', 'google one', 'chatgpt', 'gas'],
+    bills: ['tien dien', 'tien nuoc', 'dien nuoc', 'internet', 'wifi', 'netflix', 'spotify', 'youtube premium', 'icloud', 'google one', 'chatgpt', 'gas'],
+    phone: ['4g', '5g', 'nap the', 'nap dien thoai', 'cuoc dien thoai', 'phi lien lac', 'viettel', 'vinaphone', 'mobifone'],
+    club: ['quy lop', 'quy clb', 'clb', 'cau lac bo', 'doan phi', 'hoi phi'],
     education: ['sach', 'giao trinh', 'hoc phi', 'photo', 'in tai lieu', 'in slide', 'khoa hoc', 'udemy', 'coursera', 'but', 'vo', 'ielts', 'toeic', 'hoc them', 'le phi thi', 'tai lieu', 'may tinh casio'],
-    shopping: ['shopee', 'lazada', 'tiki', 'tiktok shop', 'ao', 'quan', 'giay', 'dep', 'tui', 'my pham', 'son', 'kem chong nang', 'tai nghe', 'op lung', 'sac', 'phu kien', 'do dung', 'mua sam', 'mua'],
-    entertainment: ['phim', 'cgv', 'lotte cinema', 'game', 'nap game', 'karaoke', 'nhau', 'bar', 'pub', 'du lich', 'concert', 'steam', 'bida', 'bowling', 'di choi', 'cafe sach', 've show'],
-    health: ['thuoc', 'kham', 'benh vien', 'nha thuoc', 'phong kham', 'gym', 'vitamin', 'nha khoa', 'bao hiem y te', 'khau trang'],
-    social: ['qua', 'sinh nhat', 'dam cuoi', 'dam hieu', 'mung', 'tu thien', 'ung ho', 'li xi', 'moi', 'lien hoan', 'gop quy'],
+    shopping: ['shopee', 'lazada', 'tiki', 'tiktok shop', 'tai nghe', 'op lung', 'sac', 'phu kien', 'moc khoa', 'do dung', 'mua sam', 'mua'],
+    entertainment: ['phim', 'cgv', 'lotte cinema', 'game', 'nap game', 'karaoke', 'nhau', 'bar', 'pub', 'du lich', 'concert', 'steam', 'bida', 'bowling', 'di choi', 've show'],
+    health: ['thuoc', 'kham', 'benh vien', 'nha thuoc', 'phong kham', 'gym', 'vitamin', 'nha khoa', 'bao hiem y te', 'khau trang', 'y te'],
+    social: ['qua', 'sinh nhat', 'dam cuoi', 'dam hieu', 'mung', 'tu thien', 'ung ho', 'li xi', 'moi', 'lien hoan', 'giao luu'],
     debt: ['tra no', 'tra gop', 'paylater', 'spaylater', 'the tin dung', 'kredivo', 'home credit', 'fe credit', 'tra ban', 'tra tien ban'],
   };
   const INCOME_KW = {
@@ -424,7 +431,7 @@ const AI = (() => {
       const a = cur[c] || 0, b = prev[c] || 0, avg4 = (base[c] || 0) / 4;
       const ref = Math.max(b, avg4);
       if (a > 100000 && ref > 0 && a / ref >= 1.4) {
-        out.push({ id: `spike-${c}-${t}`, level: a / ref >= 2 ? 'danger' : 'warn', icon: CATEGORIES[c].icon, title: `Chi tiêu ${CATEGORIES[c].name.toLowerCase()} tăng đột biến`, text: `7 ngày qua bạn đã chi ${U.vnd(a)} cho ${CATEGORIES[c].name.toLowerCase()}, cao hơn ${U.pct(a / ref - 1)} so với tuần trước (${U.vnd(b)}).`, cat: c });
+        out.push({ id: `spike-${c}-${t}`, level: a / ref >= 2 ? 'danger' : 'warn', icon: '📈', title: `Chi tiêu ${catInfo(c).name.toLowerCase()} tăng đột biến`, text: `7 ngày qua bạn đã chi ${U.vnd(a)} cho ${catInfo(c).name.toLowerCase()}, cao hơn ${U.pct(a / ref - 1)} so với tuần trước (${U.vnd(b)}).`, cat: c });
       }
     });
     const c = Sel.cycle();
@@ -434,8 +441,9 @@ const AI = (() => {
       const sp = byCat[cat] || 0;
       if (!L) return;
       const r = sp / L;
-      if (r >= 1) out.push({ id: `over-${cat}-${c.start}`, level: 'danger', icon: CATEGORIES[cat]?.icon || '⚠️', title: `Vượt ngân sách ${CATEGORIES[cat]?.name}`, text: `Bạn đã tiêu ${U.vnd(sp)} / ${U.vnd(L)} (${U.pct(r)}) cho ${CATEGORIES[cat]?.name.toLowerCase()} trong chu kỳ này.`, cat });
-      else if (r >= 0.8 && c.progress < 0.75) out.push({ id: `pace-${cat}-${c.start}`, level: 'warn', icon: CATEGORIES[cat]?.icon || '⚠️', title: `Sắp chạm hạn mức ${CATEGORIES[cat]?.name}`, text: `Mới qua ${U.pct(c.progress)} chu kỳ nhưng bạn đã tiêu hết ${U.pct(r)} ngân sách ${CATEGORIES[cat]?.name.toLowerCase()}.`, cat });
+      const cname = catInfo(cat).name;
+      if (r >= 1) out.push({ id: `over-${cat}-${c.start}`, level: 'danger', icon: '🚨', title: `Vượt ngân sách ${cname}`, text: `Bạn đã tiêu ${U.vnd(sp)} / ${U.vnd(L)} (${U.pct(r)}) cho ${cname.toLowerCase()} trong chu kỳ này.`, cat });
+      else if (r >= 0.8 && c.progress < 0.75) out.push({ id: `pace-${cat}-${c.start}`, level: 'warn', icon: '⚠️', title: `Sắp chạm hạn mức ${cname}`, text: `Mới qua ${U.pct(c.progress)} chu kỳ nhưng bạn đã tiêu hết ${U.pct(r)} ngân sách ${cname.toLowerCase()}.`, cat });
     });
     // giao dịch lớn bất thường
     const recent = Sel.expenses(w1, t);
@@ -533,8 +541,8 @@ const AI = (() => {
     if (/(tieu gi|nhieu nhat|di dau|chi vao|tieu vao|phan tich|thong ke)/.test(q)) {
       const total = U.sum(Object.values(byCat));
       let r = `📊 **Chu kỳ này (${U.fmtDate(c.start)} – ${U.fmtDate(c.end)})** bạn đã chi ${U.vnd(total)}. Nhiều nhất:\n`;
-      Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([k, v]) => { r += `\n• ${CATEGORIES[k].icon} ${CATEGORIES[k].name}: ${U.vnd(v)} (${U.pct(v / total)})`; });
-      if (overs.length) r += `\n\n⚠️ Đang vượt nhịp ngân sách: ${overs.map((k) => CATEGORIES[k].name).join(', ')}.`;
+      Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([k, v]) => { r += `\n• **${catInfo(k).name}**: ${U.vnd(v)} (${U.pct(v / total)})`; });
+      if (overs.length) r += `\n\n⚠️ Đang vượt nhịp ngân sách: ${overs.map((k) => catInfo(k).name).join(', ')}.`;
       return { text: r };
     }
     if (/(diem|suc khoe|tinh hinh|on khong|danh gia)/.test(q)) {

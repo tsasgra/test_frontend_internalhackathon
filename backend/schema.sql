@@ -5,9 +5,10 @@ CREATE TABLE IF NOT EXISTS settings (
     name TEXT NOT NULL DEFAULT 'Phong',
     initial_balance INTEGER NOT NULL DEFAULT 1500000,
     cycle_start_day INTEGER NOT NULL DEFAULT 15,
-    theme TEXT NOT NULL DEFAULT 'light',
+    theme TEXT NOT NULL DEFAULT 'dark',
     remind_days INTEGER NOT NULL DEFAULT 3,
     budget_rule TEXT NOT NULL DEFAULT '503020',
+    extra_json TEXT DEFAULT '{}',
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

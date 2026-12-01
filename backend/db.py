@@ -22,15 +22,22 @@ SCHEMA_PATH = BACKEND_DIR / "schema.sql"
 
 CATEGORIES_GROUP = {
     "food": "essential",
-    "transport": "essential",
-    "health": "essential",
-    "housing": "fixed",
-    "bills": "fixed",
-    "debt": "fixed",
-    "education": "education",
-    "shopping": "leisure",
-    "entertainment": "leisure",
+    "daily": "essential",
+    "clothes": "leisure",
+    "cosmetics": "leisure",
     "social": "leisure",
+    "health": "essential",
+    "education": "education",
+    "bills": "fixed",
+    "transport": "essential",
+    "phone": "fixed",
+    "housing": "fixed",
+    "club": "education",
+    "shopping": "leisure",
+    "cafe": "leisure",
+    "parking": "essential",
+    "debt": "fixed",
+    "entertainment": "leisure",
     "other": "essential",
 }
 
@@ -61,6 +68,11 @@ def get_conn() -> sqlite3.Connection:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         seed_demo(conn, empty=False)
         conn.commit()
+    else:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(settings)").fetchall()}
+        if cols and "extra_json" not in cols:
+            conn.execute("ALTER TABLE settings ADD COLUMN extra_json TEXT DEFAULT '{}'")
+            conn.commit()
     return conn
 
 
@@ -274,7 +286,7 @@ def build_seed_state(empty: bool = False) -> dict[str, Any]:
             "name": "Phong",
             "initialBalance": initial_balance,
             "cycleStartDay": 15,
-            "theme": "light",
+            "theme": "dark",
             "incomes": incomes,
             "remindDays": 3,
         },
@@ -302,15 +314,19 @@ def import_state(conn: sqlite3.Connection, state: dict[str, Any]) -> None:
     conn.execute("DELETE FROM settings")
 
     conn.execute(
-        """INSERT INTO settings (id, name, initial_balance, cycle_start_day, theme, remind_days, budget_rule, updated_at)
-           VALUES (1, ?, ?, ?, ?, ?, ?, datetime('now'))""",
+        """INSERT INTO settings (id, name, initial_balance, cycle_start_day, theme, remind_days, budget_rule, extra_json, updated_at)
+           VALUES (1, ?, ?, ?, ?, ?, ?, ?, datetime('now'))""",
         (
             s.get("name", "Phong"),
             int(s.get("initialBalance", 0)),
             int(s.get("cycleStartDay", 1)),
-            s.get("theme", "light"),
+            s.get("theme", "dark"),
             int(s.get("remindDays", 3)),
             b.get("rule", "503020"),
+            json.dumps({
+                "customCategories": s.get("customCategories", {}),
+                "hiddenCategories": s.get("hiddenCategories", []),
+            }, ensure_ascii=False),
         ),
     )
 
@@ -468,6 +484,12 @@ def export_state(conn: sqlite3.Connection) -> dict[str, Any]:
 
     dismissed = [r["alert_id"] for r in conn.execute("SELECT alert_id FROM dismissed_alerts").fetchall()]
 
+    extra = {}
+    try:
+        extra = json.loads(s["extra_json"] or "{}") if "extra_json" in s.keys() else {}
+    except Exception:
+        extra = {}
+
     return {
         "version": 1,
         "settings": {
@@ -477,6 +499,8 @@ def export_state(conn: sqlite3.Connection) -> dict[str, Any]:
             "theme": s["theme"],
             "incomes": incomes,
             "remindDays": s["remind_days"],
+            "customCategories": extra.get("customCategories", {}),
+            "hiddenCategories": extra.get("hiddenCategories", []),
         },
         "budget": {
             "rule": s["budget_rule"],
