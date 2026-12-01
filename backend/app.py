@@ -429,13 +429,14 @@ def serve_index():
 
 @app.get("/<path:filename>")
 def serve_static(filename: str):
-    # Prevent serving backend source or database directly as static files
-    if filename.startswith("backend") or filename.startswith("."):
-        return jsonify({"error": "Forbidden"}), 403
+    # Only allow public frontend assets (css/, js/, index.html)
+    allowed = filename == "index.html" or filename.startswith(("css/", "js/"))
+    if not allowed:
+        return jsonify({"error": "Not found"}), 404
     target = db.PROJECT_ROOT / filename
     if target.is_file():
         return send_from_directory(db.PROJECT_ROOT, filename)
-    return send_from_directory(db.PROJECT_ROOT, "index.html")
+    return jsonify({"error": "Not found"}), 404
 
 
 if __name__ == "__main__":
