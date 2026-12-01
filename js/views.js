@@ -39,7 +39,7 @@ const UI = {
       ${UI.catIcon(t.category)}
       <div class="row-main">
         <div class="row-title">${U.esc(t.note || c.name)}</div>
-        <div class="row-sub"><span>${c.name}</span>${showDate ? `<span>• ${U.fmtDate(t.date, true)}</span>` : ''}${UI.srcTag(t.source)}</div>
+        <div class="row-sub"><span>${c.name}</span>${showDate ? `<span>• ${U.fmtDate(t.date, true)}</span>` : ''}${UI.srcTag(t.source)}${t.receiptId ? `<button class="chip click info tiny" style="padding:1px 7px" data-view-receipt="${U.esc(t.receiptId)}">📎 Hóa đơn</button>` : ''}</div>
       </div>
       <div class="row-amt ${sign > 0 ? 'pos' : ''}">${U.vnd(sign * t.amount, { sign: sign > 0 })}</div>
       ${actions ? `<div class="row-actions"><button class="btn btn-ghost btn-sm" data-edit-tx="${t.id}" title="Sửa">✏️</button><button class="btn btn-ghost btn-sm" data-del-tx="${t.id}" title="Xóa">🗑️</button></div>` : ''}
@@ -336,7 +336,14 @@ Views.add = {
   async runOCR(file) {
     const url = URL.createObjectURL(file);
     const img = `<img src="${url}" alt="Ảnh hóa đơn" />`;
-    this.scanningUI(img, 'Đang tải mô hình OCR tiếng Việt (lần đầu ~10MB)…');
+    this.scanningUI(img, 'Đang lưu ảnh vào Kho lưu trữ & tải mô hình OCR tiếng Việt…');
+    let receiptId = null;
+    if (window.API && API.isOnline()) {
+      try {
+        const up = await API.uploadReceipt(file);
+        receiptId = up.id;
+      } catch (e) { console.warn('Upload receipt failed:', e); }
+    }
     try {
       if (!window.Tesseract) await App.loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
       const res = await Tesseract.recognize(file, 'vie+eng', {
@@ -348,11 +355,15 @@ Views.add = {
       });
       const text = res.data.text || '';
       if (!text.trim()) throw new Error('Không đọc được chữ trong ảnh');
-      this.showOCR(AI.extractReceipt(text), img);
+      const parsed = AI.extractReceipt(text);
+      if (receiptId && window.API && API.isOnline()) {
+        API.patchReceipt(receiptId, { ocrText: text, parsed }).catch(() => {});
+      }
+      this.showOCR({ ...parsed, receiptId }, img);
     } catch (e) {
       console.error(e);
       App.toast('⚠️ OCR lỗi: ' + (e.message || e) + '. Bạn có thể nhập tay bên dưới.');
-      this.showOCR({ amount: 0, date: U.todayISO(), note: file.name.replace(/\.\w+$/, ''), category: 'other', type: 'expense', confidence: 0.3, lines: [], source: 'receipt' }, img);
+      this.showOCR({ amount: 0, date: U.todayISO(), note: file.name.replace(/\.\w+$/, ''), category: 'other', type: 'expense', confidence: 0.3, lines: [], source: 'receipt', receiptId }, img);
     }
   },
   showOCR(r, previewHtml) {
@@ -376,8 +387,9 @@ Views.add = {
     U.$('#oSave').onclick = () => {
       const amount = +U.$('#oAmount').value;
       if (!amount) return App.toast('⚠️ Vui lòng nhập số tiền');
-      const t = Store.addTx({ type: U.$('#oType').value, amount, category: U.$('#oCat').value, note: U.$('#oNote').value || 'Hóa đơn', date: U.$('#oDate').value, source: 'ocr' });
-      App.toast('✅ Đã lưu từ hóa đơn', () => { Store.deleteTx(t.id); App.render(); });
+      const t = Store.addTx({ type: U.$('#oType').value, amount, category: U.$('#oCat').value, note: U.$('#oNote').value || 'Hóa đơn', date: U.$('#oDate').value, source: 'ocr', receiptId: r.receiptId || null });
+      if (r.receiptId && window.API && API.isOnline()) API.patchReceipt(r.receiptId, { txId: t.id }).catch(() => {});
+      App.toast('✅ Đã lưu từ hóa đơn' + (r.receiptId ? ' & đính kèm vào Kho lưu trữ' : ''), () => { Store.deleteTx(t.id); App.render(); });
       App.render();
     };
   },

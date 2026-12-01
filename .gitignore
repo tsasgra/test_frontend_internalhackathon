@@ -4,3 +4,12 @@ Thumbs.db
 .vscode/
 .idea/
 node_modules/
+__pycache__/
+*.pyc
+.env
+backend/storage/smartwallet.db
+backend/storage/smartwallet.db-*
+backend/storage/uploads/*
+backend/storage/backups/*
+!backend/storage/uploads/.gitkeep
+!backend/storage/backups/.gitkeep

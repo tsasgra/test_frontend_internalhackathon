@@ -82,8 +82,40 @@ const Store = {
     if (!this.state || !this.state.version) this.state = Seed.create();
     return this.state;
   },
-  save() { localStorage.setItem(STORE_KEY, JSON.stringify(this.state)); this.listeners.forEach((f) => f()); },
-  reset(empty = false) { this.state = empty ? Seed.empty() : Seed.create(); this.save(); },
+  async loadAsync() {
+    if (window.API) {
+      const ok = await API.init();
+      if (ok) {
+        try {
+          const remote = await API.getState();
+          if (remote && remote.version) {
+            this.state = remote;
+            localStorage.setItem(STORE_KEY, JSON.stringify(this.state));
+            return this.state;
+          }
+        } catch (e) {
+          console.warn('Fallback to localStorage:', e);
+        }
+      }
+    }
+    return this.load();
+  },
+  save(skipRemote = false) {
+    localStorage.setItem(STORE_KEY, JSON.stringify(this.state));
+    if (!skipRemote && window.API && API.isOnline()) API.scheduleSave(this.state);
+    this.listeners.forEach((f) => f());
+  },
+  async reset(empty = false) {
+    if (window.API && API.isOnline()) {
+      try {
+        this.state = await API.resetState(empty);
+        this.save(true);
+        return;
+      } catch (e) { console.warn('Remote reset failed:', e); }
+    }
+    this.state = empty ? Seed.empty() : Seed.create();
+    this.save();
+  },
   onChange(f) { this.listeners.push(f); },
 
   addTx(tx) {

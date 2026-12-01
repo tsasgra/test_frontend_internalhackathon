@@ -38,12 +38,14 @@
         <div class="nav-section">Đồng hành</div>
         <a href="#/advisor" data-route="advisor"><span class="ni">🤖</span><span>Cố vấn AI</span><span class="nav-badge warn" id="alertBadge" hidden></span></a>
         <a href="#/goals" data-route="goals"><span class="ni">🐷</span><span>Hũ tiết kiệm</span></a>
+        <a href="#/vault" data-route="vault"><span class="ni">🗄️</span><span>Kho lưu trữ</span></a>
         <a href="#/settings" data-route="settings"><span class="ni">⚙️</span><span>Cài đặt</span></a>
       </nav>
       <div class="sidebar-foot">
         <div class="mini-balance">
           <div class="muted small">Số dư ví</div>
           <div class="mini-balance-value" id="sideBalance">—</div>
+          <div class="tiny" id="syncBadge" style="margin-top:6px;opacity:.9">⏳ Đang kết nối…</div>
         </div>
       </div>
     </aside>
@@ -84,6 +86,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="js/utils.js"></script>
+  <script src="js/api.js"></script>
   <script src="js/data.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/views.js"></script>

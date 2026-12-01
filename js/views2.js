@@ -662,6 +662,169 @@ Views.goals = {
   },
 };
 
+/* ===================== KHO LƯU TRỮ (BACKEND & VAULT) ===================== */
+Views.vault = {
+  title: 'Kho lưu trữ',
+  sub: () => 'Cơ sở dữ liệu SQLite, kho chứng từ/hóa đơn ảnh & bản sao lưu trên máy chủ',
+  fmtBytes(b) {
+    if (!b) return '0 B';
+    if (b >= 1048576) return (b / 1048576).toFixed(2) + ' MB';
+    if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+    return b + ' B';
+  },
+  render() {
+    if (!window.API || !API.isOnline()) {
+      return `<div class="card">
+        <div class="alert warn">
+          <div class="alert-icon">🔌</div>
+          <div>
+            <div class="alert-title">Chưa kết nối với Backend Server</div>
+            <div class="alert-text">Hiện ứng dụng đang chạy ở chế độ Offline (LocalStorage). Hãy khởi động server bằng lệnh <code>python backend/app.py</code> và mở <code>http://127.0.0.1:5000</code> để sử dụng SQLite & Kho lưu trữ hóa đơn / bản sao lưu.</div>
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" id="retryBackend">🔄 Thử kết nối lại</button></div>
+      </div>`;
+    }
+    return `
+    <div class="grid g-4" id="vaultStats">
+      <div class="card stat hero"><div class="stat-icon">🗄️</div><div class="stat-label">Cơ sở dữ liệu</div><div class="stat-value">SQLite</div><div class="small muted">Đang tải thông số…</div></div>
+      <div class="card stat"><div class="stat-icon">🧾</div><div class="stat-label">Ảnh hóa đơn lưu trữ</div><div class="stat-value">—</div><div class="small muted">Đang tải…</div></div>
+      <div class="card stat"><div class="stat-icon">📦</div><div class="stat-label">Bản sao lưu Server</div><div class="stat-value">—</div><div class="small muted">Đang tải…</div></div>
+      <div class="card stat"><div class="stat-icon">💾</div><div class="stat-label">Tổng dung lượng kho</div><div class="stat-value">—</div><div class="small muted">Đang tải…</div></div>
+    </div>
+
+    <div class="grid g-main mt">
+      <div class="card">
+        <div class="card-head">
+          <div><h3>🖼️ Kho hóa đơn & chứng từ ảnh</h3><div class="card-sub">Ảnh chụp hóa đơn, chuyển khoản ngân hàng & đơn TMĐT được lưu bền vững trên server</div></div>
+          <label class="btn btn-primary btn-sm" style="cursor:pointer">⬆️ Tải ảnh hóa đơn lên<input type="file" accept="image/*" id="vaultUpload" hidden /></label>
+        </div>
+        <div id="vaultReceipts" class="vault-grid"><div class="muted small">Đang tải danh sách hóa đơn…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>📸 Bản sao lưu trên Server</h3><div class="card-sub">Snapshot toàn bộ dữ liệu tài chính lưu tại <code>backend/storage/backups/</code></div></div>
+        </div>
+        <form id="backupForm" style="display:flex;gap:8px;margin-bottom:14px">
+          <input class="input" id="bkLabel" placeholder="Nhãn sao lưu (VD: Cuối tháng 12)…" />
+          <button class="btn btn-primary">📸 Sao lưu</button>
+        </form>
+        <div id="vaultBackups" class="list"><div class="muted small">Đang tải…</div></div>
+      </div>
+    </div>`;
+  },
+  mount(root) {
+    if (!window.API || !API.isOnline()) {
+      const btn = U.$('#retryBackend', root);
+      if (btn) btn.onclick = async () => { await Store.loadAsync(); App.render(); };
+      return;
+    }
+    this.loadAll();
+
+    U.$('#vaultUpload', root).onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        await API.uploadReceipt(file);
+        App.toast(`✅ Đã lưu "${file.name}" vào Kho hóa đơn`);
+        this.loadAll();
+      } catch (err) {
+        App.toast('⚠️ Tải lên thất bại: ' + err.message);
+      }
+      e.target.value = '';
+    };
+
+    U.$('#backupForm', root).onsubmit = async (e) => {
+      e.preventDefault();
+      const inp = U.$('#bkLabel', root);
+      try {
+        await API.flushSave();
+        const meta = await API.createBackup(inp.value.trim() || 'Sao lưu thủ công');
+        inp.value = '';
+        App.toast(`📸 Đã tạo bản sao lưu "${meta.label}"`);
+        this.loadAll();
+      } catch (err) {
+        App.toast('⚠️ Sao lưu lỗi: ' + err.message);
+      }
+    };
+  },
+  async loadAll() {
+    try {
+      const [stats, rcpts, bks] = await Promise.all([API.getStorageStats(), API.listReceipts(), API.listBackups()]);
+      const stEl = U.$('#vaultStats');
+      if (stEl) {
+        stEl.innerHTML = `
+          <div class="card stat hero"><div class="stat-icon">🗄️</div><div class="stat-label">Cơ sở dữ liệu</div><div class="stat-value">${U.esc(stats.engine)}</div><div class="small muted">${stats.counts.transactions} GD • ${stats.counts.debts} nợ • ${stats.counts.goals} hũ</div></div>
+          <div class="card stat"><div class="stat-icon">🖼️</div><div class="stat-label">Ảnh hóa đơn lưu trữ</div><div class="stat-value">${stats.counts.receipts} ảnh</div><div class="small muted">${this.fmtBytes(stats.uploadsSizeBytes)} trên đĩa</div></div>
+          <div class="card stat"><div class="stat-icon">📦</div><div class="stat-label">Bản sao lưu Server</div><div class="stat-value">${stats.counts.backups} bản</div><div class="small muted">${this.fmtBytes(stats.backupsSizeBytes)} JSON snapshots</div></div>
+          <div class="card stat"><div class="stat-icon">💾</div><div class="stat-label">Tổng dung lượng kho</div><div class="stat-value">${this.fmtBytes(stats.totalSizeBytes)}</div><div class="small muted">DB: ${this.fmtBytes(stats.dbSizeBytes)}</div></div>`;
+      }
+
+      const rEl = U.$('#vaultReceipts');
+      if (rEl) {
+        rEl.innerHTML = rcpts.items.length ? rcpts.items.map((r) => `<div class="rcpt-card">
+          <div class="rcpt-thumb" data-view-receipt="${U.esc(r.id)}"><img src="${API.receiptFileUrl(r.id)}" alt="${U.esc(r.originalName)}" loading="lazy" /></div>
+          <div class="rcpt-info">
+            <div class="row-title" title="${U.esc(r.originalName)}">${U.esc(r.txNote || r.originalName)}</div>
+            <div class="tiny muted">${r.txAmount ? `<b style="color:var(--text)">${U.vnd(r.txAmount)}</b> • ` : ''}${this.fmtBytes(r.sizeBytes)} • ${(r.createdAt || '').slice(0, 10)}</div>
+            <div class="chips mt-sm">
+              <button class="btn btn-sm" data-view-receipt="${U.esc(r.id)}">🔍 Xem</button>
+              <a class="btn btn-sm" href="${API.receiptFileUrl(r.id)}" download="${U.esc(r.originalName)}">⬇️</a>
+              <button class="btn btn-sm btn-danger" data-del-rcpt="${U.esc(r.id)}">🗑️</button>
+            </div>
+          </div>
+        </div>`).join('') : `<div style="grid-column:1/-1">${UI.empty('🖼️', 'Chưa có hóa đơn nào trong kho. Tải ảnh lên tại đây hoặc quét ở mục Nhập chi tiêu (OCR)!')}</div>`;
+
+        U.$$('[data-del-rcpt]', rEl).forEach((b) => b.onclick = async () => {
+          if (!confirm('Xóa vĩnh viễn ảnh hóa đơn này khỏi kho lưu trữ?')) return;
+          try {
+            await API.deleteReceipt(b.dataset.delRcpt);
+            Store.state.transactions.forEach((t) => { if (t.receiptId === b.dataset.delRcpt) t.receiptId = null; });
+            Store.save(true);
+            App.toast('🗑️ Đã xóa ảnh hóa đơn');
+            this.loadAll();
+          } catch (err) { App.toast('⚠️ Lỗi: ' + err.message); }
+        });
+      }
+
+      const bEl = U.$('#vaultBackups');
+      if (bEl) {
+        bEl.innerHTML = bks.items.length ? bks.items.map((bk) => `<div class="row">
+          <div class="row-icon" style="width:36px;height:36px;background:var(--primary-soft);font-size:16px">📦</div>
+          <div class="row-main">
+            <div class="row-title">${U.esc(bk.label)}</div>
+            <div class="row-sub">${(bk.createdAt || '').replace('T', ' ')} • ${this.fmtBytes(bk.sizeBytes)} • ${bk.stats?.transactions ?? 0} GD</div>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="btn btn-sm btn-primary" data-restore-bk="${U.esc(bk.name)}" title="Khôi phục">↩️</button>
+            <a class="btn btn-sm" href="${API.backupDownloadUrl(bk.name)}" title="Tải về">⬇️</a>
+            <button class="btn btn-sm btn-ghost btn-danger" data-del-bk="${U.esc(bk.name)}" title="Xóa">🗑️</button>
+          </div>
+        </div>`).join('') : UI.empty('📦', 'Chưa có bản sao lưu nào trên server');
+
+        U.$$('[data-restore-bk]', bEl).forEach((b) => b.onclick = async () => {
+          if (!confirm(`Khôi phục toàn bộ dữ liệu từ bản sao lưu "${b.dataset.restoreBk}"?`)) return;
+          try {
+            const restored = await API.restoreBackup(b.dataset.restoreBk);
+            Store.state = restored;
+            Store.save(true);
+            App.toast('✅ Đã khôi phục dữ liệu từ bản sao lưu server');
+            App.render();
+          } catch (err) { App.toast('⚠️ Khôi phục lỗi: ' + err.message); }
+        });
+        U.$$('[data-del-bk]', bEl).forEach((b) => b.onclick = async () => {
+          if (!confirm('Xóa bản sao lưu này khỏi server?')) return;
+          try { await API.deleteBackup(b.dataset.delBk); App.toast('🗑️ Đã xóa bản sao lưu'); this.loadAll(); }
+          catch (err) { App.toast('⚠️ Lỗi: ' + err.message); }
+        });
+      }
+    } catch (err) {
+      App.toast('⚠️ Không thể tải Kho lưu trữ: ' + err.message);
+    }
+  },
+};
+
 /* ===================== CÀI ĐẶT (P2) ===================== */
 Views.settings = {
   title: 'Cài đặt',
@@ -744,7 +907,7 @@ Views.settings = {
       r.onload = () => { try { const obj = JSON.parse(r.result); if (!obj.transactions || !obj.settings) throw new Error('Sai định dạng'); Store.state = obj; Store.save(); App.toast('✅ Đã khôi phục dữ liệu'); App.render(); } catch (err) { App.toast('⚠️ File không hợp lệ: ' + err.message); } };
       r.readAsText(f);
     };
-    U.$('#btnResetDemo').onclick = () => { if (confirm('Khôi phục toàn bộ dữ liệu mẫu 75 ngày?')) { Store.reset(false); App.toast('🔄 Đã khôi phục dữ liệu mẫu'); App.render(); } };
-    U.$('#btnResetEmpty').onclick = () => { if (confirm('Xóa toàn bộ dữ liệu hiện tại để bắt đầu mới?')) { Store.reset(true); App.toast('🗑️ Đã đặt lại trống'); App.render(); } };
+    U.$('#btnResetDemo').onclick = async () => { if (confirm('Khôi phục toàn bộ dữ liệu mẫu 75 ngày?')) { await Store.reset(false); App.toast('🔄 Đã khôi phục dữ liệu mẫu'); App.render(); } };
+    U.$('#btnResetEmpty').onclick = async () => { if (confirm('Xóa toàn bộ dữ liệu hiện tại để bắt đầu mới?')) { await Store.reset(true); App.toast('🗑️ Đã đặt lại trống'); App.render(); } };
   },
 };

@@ -41,6 +41,10 @@ const App = (() => {
 
   function updateChrome() {
     U.$('#sideBalance').textContent = U.vnd(Sel.balance());
+    const sb = U.$('#syncBadge');
+    if (sb) {
+      sb.textContent = (window.API && API.isOnline()) ? '🟢 SQLite Backend + Vault' : '🟡 Chế độ Offline (Local)';
+    }
     const today = U.today();
     const remind = Store.state.settings.remindDays ?? 3;
     const urgentDebts = Store.state.debts.filter((d) => !d.paid && d.direction === 'owe' && U.diffDays(d.dueDate, today) <= remind).length;
@@ -183,8 +187,8 @@ const App = (() => {
   }
 
   /* ---------------- Init ---------------- */
-  function init() {
-    Store.load();
+  async function init() {
+    await Store.loadAsync();
     Store.onChange(updateChrome);
 
     U.$('#menuBtn').onclick = () => U.$('#sidebar').classList.toggle('open');
@@ -199,6 +203,14 @@ const App = (() => {
     document.addEventListener('click', (e) => {
       if (!U.$('#notifPanel').hidden && !e.target.closest('#notifPanel') && !e.target.closest('#notifBtn')) U.$('#notifPanel').hidden = true;
       if (U.$('#sidebar').classList.contains('open') && !e.target.closest('#sidebar') && !e.target.closest('#menuBtn')) U.$('#sidebar').classList.remove('open');
+
+      // Delegated View Receipt in Vault
+      const rcptBtn = e.target.closest('[data-view-receipt]');
+      if (rcptBtn && window.API && API.isOnline()) {
+        const rid = rcptBtn.dataset.viewReceipt;
+        openModal('🖼️ Ảnh hóa đơn đã lưu', `<div style="text-align:center"><img src="${API.receiptFileUrl(rid)}" alt="Hóa đơn" style="max-width:100%;max-height:68vh;border-radius:12px;border:1px solid var(--border)" /></div><div class="form-actions"><a class="btn" href="${API.receiptFileUrl(rid)}" download>⬇️ Tải ảnh về</a><button class="btn btn-primary" data-close>Đóng</button></div>`);
+        return;
+      }
 
       // Delegated Edit / Delete Transaction
       const editBtn = e.target.closest('[data-edit-tx]');
