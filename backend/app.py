@@ -16,11 +16,17 @@ from werkzeug.utils import secure_filename
 import db
 
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_UPLOAD_BYTES = (4 * 1024 * 1024) if db.IS_VERCEL else (10 * 1024 * 1024)
 SAFE_BACKUP_RE = re.compile(r"^[A-Za-z0-9_\-]+\.json$")
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+
+
+@app.errorhandler(413)
+def handle_too_large(_err):
+    mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+    return jsonify({"error": f"Ảnh quá lớn (giới hạn tối đa {mb}MB)"}), 413
 
 
 @app.after_request

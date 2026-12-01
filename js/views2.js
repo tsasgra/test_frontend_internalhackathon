@@ -758,7 +758,7 @@ Views.vault = {
           <div class="card stat hero"><div class="stat-icon">🗄️</div><div class="stat-label">Cơ sở dữ liệu</div><div class="stat-value">${U.esc(stats.engine)}</div><div class="small muted">${stats.counts.transactions} GD • ${stats.counts.debts} nợ • ${stats.counts.goals} hũ</div></div>
           <div class="card stat"><div class="stat-icon">🖼️</div><div class="stat-label">Ảnh hóa đơn lưu trữ</div><div class="stat-value">${stats.counts.receipts} ảnh</div><div class="small muted">${this.fmtBytes(stats.uploadsSizeBytes)} trên đĩa</div></div>
           <div class="card stat"><div class="stat-icon">📦</div><div class="stat-label">Bản sao lưu Server</div><div class="stat-value">${stats.counts.backups} bản</div><div class="small muted">${this.fmtBytes(stats.backupsSizeBytes)} JSON snapshots</div></div>
-          <div class="card stat"><div class="stat-icon">💾</div><div class="stat-label">Tổng dung lượng kho</div><div class="stat-value">${this.fmtBytes(stats.totalSizeBytes)}</div><div class="small muted">DB: ${this.fmtBytes(stats.dbSizeBytes)}</div></div>`;
+          <div class="card stat"><div class="stat-icon">💾</div><div class="stat-label">Tổng dung lượng kho</div><div class="stat-value">${this.fmtBytes(stats.totalSizeBytes)}</div><div class="small muted">${stats.ephemeral ? 'Vercel /tmp (tạm thời) • ' : ''}DB: ${this.fmtBytes(stats.dbSizeBytes)}</div></div>`;
       }
 
       const rEl = U.$('#vaultReceipts');

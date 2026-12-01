@@ -13,7 +13,8 @@ from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BACKEND_DIR.parent
-STORAGE_DIR = BACKEND_DIR / "storage"
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+STORAGE_DIR = Path(os.environ.get("STORAGE_DIR") or ("/tmp/smartwallet_storage" if IS_VERCEL else str(BACKEND_DIR / "storage")))
 UPLOADS_DIR = STORAGE_DIR / "uploads"
 BACKUPS_DIR = STORAGE_DIR / "backups"
 DB_PATH = STORAGE_DIR / "smartwallet.db"
@@ -52,9 +53,14 @@ def ensure_dirs() -> None:
 
 def get_conn() -> sqlite3.Connection:
     ensure_dirs()
+    needs_init = not DB_PATH.exists()
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    if needs_init:
+        conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        seed_demo(conn, empty=False)
+        conn.commit()
     return conn
 
 
@@ -500,7 +506,8 @@ def storage_stats(conn: sqlite3.Connection) -> dict[str, Any]:
     }
     return {
         "engine": f"SQLite {sqlite3.sqlite_version}",
-        "dbPath": "backend/storage/smartwallet.db",
+        "dbPath": "/tmp/smartwallet_storage/smartwallet.db" if IS_VERCEL else "backend/storage/smartwallet.db",
+        "ephemeral": IS_VERCEL,
         "dbSizeBytes": db_size,
         "uploadsSizeBytes": uploads_size,
         "backupsSizeBytes": backups_size,
