@@ -2,9 +2,9 @@
 <html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SmartWallet – Sổ Thu Chi Thông Minh</title>
-  <meta name="description" content="Ứng dụng quản lý chi tiêu cá nhân giao diện tối giản chuẩn OLED tích hợp AI OCR, ngôn ngữ tự nhiên, ngân sách, kiểm soát BNPL và cố vấn tài chính." />
+  <meta name="description" content="Ứng dụng quản lý chi tiêu cá nhân giao diện OLED Dark cho Windows/Desktop tích hợp AI OCR, ngôn ngữ tự nhiên, ngân sách, kiểm soát BNPL và cố vấn tài chính." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💸</text></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,17 +18,41 @@
   </script>
 </head>
 <body>
-  <div class="shell">
-    <header class="appbar" id="appbar"></header>
-    <main class="view" id="view" tabindex="-1"></main>
-    <nav class="dock" id="dock" aria-label="Điều hướng chính">
-      <a href="#/input" data-route="input" id="nav-input"></a>
-      <a href="#/calendar" data-route="calendar" id="nav-calendar"></a>
-      <a href="#/report" data-route="report" id="nav-report"></a>
-      <a href="#/budget" data-route="budget" id="nav-budget"></a>
-      <a href="#/more" data-route="more" id="nav-more"></a>
-    </nav>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">💸</div>
+        <div>
+          <div class="brand-name">SmartWallet</div>
+          <div class="brand-sub">Sổ Thu Chi Thông Minh</div>
+        </div>
+      </div>
+
+      <nav class="sidenav" id="sidenav"></nav>
+
+      <div class="sidebar-foot">
+        <div class="wallet-card">
+          <div class="tiny muted">Số dư ví hiện tại</div>
+          <div class="wallet-val" id="sideBalance">—</div>
+          <div class="wallet-sync" id="syncBadge">⏳ Đang kết nối…</div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar" id="appbar"></header>
+      <main class="view" id="view" tabindex="-1"></main>
+    </div>
   </div>
+
+  <!-- Mobile-only floating pill dock -->
+  <nav class="dock" id="dock" aria-label="Điều hướng di động">
+    <a href="#/input" data-route="input" id="nav-input"></a>
+    <a href="#/calendar" data-route="calendar" id="nav-calendar"></a>
+    <a href="#/report" data-route="report" id="nav-report"></a>
+    <a href="#/budget" data-route="budget" id="nav-budget"></a>
+    <a href="#/more" data-route="more" id="nav-more"></a>
+  </nav>
 
   <div class="modal-backdrop" id="modal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
