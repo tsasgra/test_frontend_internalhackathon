@@ -66,7 +66,7 @@ def get_conn() -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON;")
     if needs_init:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-        seed_demo(conn, empty=False)
+        seed_demo(conn, empty=True)
         conn.commit()
     else:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(settings)").fetchall()}
@@ -82,7 +82,7 @@ def init_db() -> None:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         row = conn.execute("SELECT COUNT(*) AS c FROM settings").fetchone()
         if row["c"] == 0:
-            seed_demo(conn, empty=False)
+            seed_demo(conn, empty=True)
 
 
 def _clamp_dom(year: int, month: int, day: int) -> dt.date:
@@ -155,19 +155,23 @@ def _suggest_limits(incomes: list[dict], txs: list[dict], debts: list[dict], rul
     return limits
 
 
-def build_seed_state(empty: bool = False) -> dict[str, Any]:
+def build_seed_state(empty: bool = True) -> dict[str, Any]:
+    today = dt.date.today()
     if empty:
         return {
-            "version": 1,
+            "version": 2,
             "settings": {
                 "name": "Bạn",
                 "initialBalance": 0,
-                "cycleStartDay": 1,
-                "theme": "light",
+                "cycleStartDay": min(28, today.day),
+                "startedAt": today.isoformat(),
+                "theme": "dark",
                 "incomes": [],
                 "remindDays": 3,
+                "customCategories": {},
+                "hiddenCategories": [],
             },
-            "budget": {"rule": "503020", "categoryLimits": {c: 0 for c in CATEGORIES_GROUP}},
+            "budget": {"rule": "503020", "categoryLimits": {}},
             "transactions": [],
             "debts": [],
             "goals": [],
@@ -177,7 +181,6 @@ def build_seed_state(empty: bool = False) -> dict[str, Any]:
 
     rng = random.Random(2619395)
     rnd = lambda a, b, step=1000: int(round((a + rng.random() * (b - a)) / step) * step)
-    today = dt.date.today()
 
     incomes = [
         {"id": "inc1", "name": "Bố mẹ gửi tiền", "amount": 3500000, "day": 15, "category": "allowance"},
@@ -281,11 +284,12 @@ def build_seed_state(empty: bool = False) -> dict[str, Any]:
     limits = _suggest_limits(incomes, txs, debts, "503020")
 
     return {
-        "version": 1,
+        "version": 2,
         "settings": {
             "name": "Phong",
             "initialBalance": initial_balance,
             "cycleStartDay": 15,
+            "startedAt": (today - dt.timedelta(days=75)).isoformat(),
             "theme": "dark",
             "incomes": incomes,
             "remindDays": 3,
@@ -317,13 +321,14 @@ def import_state(conn: sqlite3.Connection, state: dict[str, Any]) -> None:
         """INSERT INTO settings (id, name, initial_balance, cycle_start_day, theme, remind_days, budget_rule, extra_json, updated_at)
            VALUES (1, ?, ?, ?, ?, ?, ?, ?, datetime('now'))""",
         (
-            s.get("name", "Phong"),
+            s.get("name", "Bạn"),
             int(s.get("initialBalance", 0)),
-            int(s.get("cycleStartDay", 1)),
+            int(s.get("cycleStartDay", min(28, dt.date.today().day))),
             s.get("theme", "dark"),
             int(s.get("remindDays", 3)),
             b.get("rule", "503020"),
             json.dumps({
+                "startedAt": s.get("startedAt") or dt.date.today().isoformat(),
                 "customCategories": s.get("customCategories", {}),
                 "hiddenCategories": s.get("hiddenCategories", []),
             }, ensure_ascii=False),
@@ -418,7 +423,7 @@ def seed_demo(conn: sqlite3.Connection, empty: bool = False) -> dict[str, Any]:
 def export_state(conn: sqlite3.Connection) -> dict[str, Any]:
     s = conn.execute("SELECT * FROM settings WHERE id = 1").fetchone()
     if not s:
-        seed_demo(conn, empty=False)
+        seed_demo(conn, empty=True)
         s = conn.execute("SELECT * FROM settings WHERE id = 1").fetchone()
 
     incomes = [dict(r) for r in conn.execute("SELECT id, name, amount, day, category FROM incomes ORDER BY day").fetchall()]
@@ -491,11 +496,12 @@ def export_state(conn: sqlite3.Connection) -> dict[str, Any]:
         extra = {}
 
     return {
-        "version": 1,
+        "version": 2,
         "settings": {
             "name": s["name"],
             "initialBalance": s["initial_balance"],
             "cycleStartDay": s["cycle_start_day"],
+            "startedAt": extra.get("startedAt") or dt.date.today().isoformat(),
             "theme": s["theme"],
             "incomes": incomes,
             "remindDays": s["remind_days"],

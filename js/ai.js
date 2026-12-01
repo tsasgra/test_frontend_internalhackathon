@@ -7,10 +7,10 @@
    - Phát hiện bất thường & trợ lý cố vấn
    (Các hàm thuần JS, có thể thay bằng API backend/LLM sau này)
    ========================================================== */
-const AI = (() => {
+const AI = (window.AI = (() => {
   /* ---------------- Từ khóa phân loại (đã bỏ dấu) ---------------- */
   const KEYWORDS = {
-    food: ['an sang', 'an trua', 'an toi', 'an vat', 'an', 'com', 'pho', 'bun', 'banh mi', 'banh cuon', 'xoi', 'chao', 'mi', 'mien', 'lau', 'nuong', 'do an', 'grabfood', 'shopeefood', 'baemin', 'sieu thi', 'di cho', 'rau', 'trung', 'thit', 'hoa qua', 'trai cay', 'banh', 'pizza', 'kfc', 'lotteria', 'mcdonald', 'ga ran', 'oc', 'che', 'bia'],
+    food: ['an sang', 'an trua', 'an toi', 'an vat', 'an', 'com tam', 'quan com', 'com suon', 'com ga', 'com', 'canh', 'pho', 'bun', 'banh mi', 'banh cuon', 'xoi', 'chao', 'mi', 'mien', 'lau', 'nuong', 'do an', 'grabfood', 'shopeefood', 'baemin', 'sieu thi', 'di cho', 'rau', 'trung', 'thit', 'hoa qua', 'trai cay', 'banh', 'pizza', 'kfc', 'lotteria', 'mcdonald', 'ga ran', 'oc', 'che', 'bia'],
     cafe: ['tra sua', 'cafe', 'ca phe', 'cf', 'coffee', 'highlands', 'phuc long', 'starbucks', 'nuoc mia', 'sinh to', 'tra da', 'matcha', 'bac xiu'],
     daily: ['chi tieu hang ngay', 'nuoc giat', 'bot giat', 'giay ve sinh', 'dau goi', 'sua tam', 'kem danh rang', 'xa phong', 'tap hoa', 'do dung hang ngay'],
     clothes: ['quan ao', 'ao', 'quan', 'vay', 'giay', 'dep', 'tui xach', 'hoodie', 'ao khoac', 'tat', 'mu'],
@@ -204,21 +204,32 @@ const AI = (() => {
   };
 
   /* ---------------- Ngân sách ---------------- */
+  const DEFAULT_WEIGHTS = {
+    food: 40, housing: 28, transport: 9, bills: 8, daily: 6, education: 5, health: 2, phone: 1, parking: 1,
+    club: 2,
+    cafe: 28, shopping: 28, clothes: 18, entertainment: 14, social: 8, cosmetics: 4,
+  };
+
   function suggestCategoryLimits(ruleId) {
     const rule = BUDGET_RULES[ruleId];
     const income = Sel.monthlyIncome();
-    const from = U.iso(U.addDays(U.today(), -60));
+    if (!income) return {};
+    const from = Sel.startedAt();
     const hist = Sel.spendByCat(from, U.todayISO());
     const limits = {};
     rule.buckets.filter((b) => !b.saving).forEach((b) => {
       const cats = Object.keys(CATEGORIES).filter((c) => bucketHasCat(b, c));
-      const total = U.sum(cats, (c) => hist[c] || 0);
+      const totalHist = U.sum(cats, (c) => hist[c] || 0);
+      const totalDef = U.sum(cats, (c) => DEFAULT_WEIGHTS[c] || 0);
       cats.forEach((c) => {
-        const share = total > 0 ? (hist[c] || 0) / total : 1 / cats.length;
-        limits[c] = Math.round((income * b.pct * share) / 10000) * 10000;
+        let share = 0;
+        if (totalHist > 0) share = (hist[c] || 0) / totalHist;
+        else if (totalDef > 0) share = (DEFAULT_WEIGHTS[c] || 0) / totalDef;
+        else share = 1 / cats.length;
+        const val = Math.round((income * b.pct * share) / 10000) * 10000;
+        if (val > 0) limits[c] = val;
       });
     });
-    // đảm bảo các khoản cố định (trọ, hóa đơn, trả góp) cộng dồn theo danh mục đều đủ chi trả, đồng thời cân bằng lại các mục linh hoạt theo tỷ lệ của quy tắc
     const fixedByCat = {};
     Store.state.debts.filter((d) => !d.paid && d.recurring !== 'none' && d.direction === 'owe').forEach((d) => {
       const c = DEBT_TYPES[d.type]?.cat;
@@ -255,25 +266,26 @@ const AI = (() => {
   }
 
   /* ---------------- Dự báo dòng tiền ----------------
-     - Chi tiêu biến đổi: trung bình 28 ngày gần nhất theo từng thứ trong tuần (seasonality tuần)
-       + làm mượt hàm mũ (EWMA) để phản ánh xu hướng gần đây
-     - Chi cố định: lịch nợ/định kỳ
-     - Thu nhập: lịch thu nhập định kỳ */
+     Chỉ tính từ thời điểm bắt đầu dùng (tối đa 28 ngày gần nhất) */
   const FIXED_CATS = ['housing', 'bills', 'debt'];
   function spendingModel() {
+    if (!Store.state.transactions.length) {
+      return { hasData: false, activeDays: 0, avg: 0, level: 0, sd: 0, wdFactor: [1, 1, 1, 1, 1, 1, 1], daily: {} };
+    }
     const to = U.todayISO();
-    const from = U.iso(U.addDays(U.today(), -27));
+    const activeDays = Math.min(28, Sel.activeDays());
+    const from = U.iso(U.addDays(U.today(), -(activeDays - 1)));
     const daily = {};
-    for (let i = 0; i < 28; i++) daily[U.iso(U.addDays(U.parse(from), i))] = 0;
+    for (let i = 0; i < activeDays; i++) daily[U.iso(U.addDays(U.parse(from), i))] = 0;
     Sel.expenses(from, to).filter((t) => !FIXED_CATS.includes(t.category) && t.source !== 'debt').forEach((t) => { if (t.date in daily) daily[t.date] += t.amount; });
     const vals = Object.values(daily);
     const byWd = Array.from({ length: 7 }, () => []);
     Object.entries(daily).forEach(([d, v]) => byWd[U.parse(d).getDay()].push(v));
     const avg = U.mean(vals);
-    let ew = vals[0] || 0; vals.forEach((v) => { ew = 0.15 * v + 0.85 * ew; });
-    const level = 0.5 * avg + 0.5 * ew;
-    const wdFactor = byWd.map((a) => (avg ? U.mean(a) / avg : 1));
-    return { avg, level, sd: U.std(vals), wdFactor, daily };
+    let ew = vals[0] || 0; vals.forEach((v) => { ew = 0.2 * v + 0.8 * ew; });
+    const level = activeDays >= 3 ? (0.5 * avg + 0.5 * ew) : avg;
+    const wdFactor = activeDays >= 7 ? byWd.map((a) => (avg && a.length ? U.mean(a) / avg : 1)) : [1, 1, 1, 1, 1, 1, 1];
+    return { hasData: true, activeDays, avg, level, sd: U.std(vals), wdFactor, daily };
   }
 
   function forecast(days = 45, extra = [], spendScale = 1) {
@@ -345,11 +357,13 @@ const AI = (() => {
     const base = forecast(horizon);
     const withP = forecast(horizon, extra);
     const model = base.model;
-    // chi phí thiết yếu tối thiểu mỗi tuần (ăn uống + đi lại + sức khỏe)
-    const from = U.iso(U.addDays(today, -27));
+    // chi phí thiết yếu tối thiểu mỗi tuần tính từ lúc bắt đầu dùng
+    const activeDays = Math.min(28, Sel.activeDays());
+    const from = U.iso(U.addDays(today, -(activeDays - 1)));
     const ess = Sel.spendByCat(from, U.todayISO());
-    const weeklyFood = (ess.food || 0) / 4;
-    const weeklyEssential = ((ess.food || 0) + (ess.transport || 0) + (ess.health || 0)) / 4;
+    const activeWeeks = Math.max(1 / 7, activeDays / 7);
+    const weeklyFood = (ess.food || 0) / activeWeeks;
+    const weeklyEssential = ((ess.food || 0) + (ess.transport || 0) + (ess.health || 0)) / activeWeeks;
     const weeks = [];
     for (let w = 0; w < Math.ceil(horizon / 7); w++) {
       const slice = withP.points.slice(w * 7, w * 7 + 7);
@@ -381,17 +395,20 @@ const AI = (() => {
   /* ---------------- Điểm sức khỏe tài chính ---------------- */
   function healthScore() {
     const s = Store.state;
+    if (!s.transactions.length && !s.debts.length) {
+      return { empty: true, score: null, level: { id: 'idle', name: 'Chưa có dữ liệu', color: '#8e8e93' }, parts: [] };
+    }
     const c = Sel.cycle();
     const income = Sel.monthlyIncome() || 1;
     const spendBudget = U.sum(Object.values(s.budget.categoryLimits || {})) || income * 0.8;
     const spent = U.sum(Sel.expenses(c.start, c.end), (t) => t.amount);
-    const pace = spent / Math.max(1, spendBudget * c.progress);
+    const pace = spendBudget > 0 ? spent / Math.max(1, spendBudget * c.progress) : 0;
     const s1 = 35 * U.clamp(pace <= 1 ? 1 : 1 - (pace - 1) / 0.8, 0, 1);
 
     const from30 = U.iso(U.addDays(U.today(), -29));
     const inc30 = U.sum(Sel.incomes(from30), (t) => t.amount) || income;
     const exp30 = U.sum(Sel.expenses(from30), (t) => t.amount);
-    const rate = (inc30 - exp30) / inc30;
+    const rate = inc30 > 0 ? (inc30 - exp30) / inc30 : 0;
     const s2 = 20 * U.clamp(rate / 0.2, 0, 1);
 
     const bal = Sel.balance();
@@ -400,18 +417,18 @@ const AI = (() => {
     const s3 = 25 * U.clamp(1 - (dti - 0.25) / 0.6, 0, 1);
 
     const emer = U.sum(s.goals.filter((g) => g.emergency), (g) => g.saved);
-    const months = (Math.max(0, bal) + emer) / Math.max(1, exp30);
+    const months = exp30 > 0 ? (Math.max(0, bal) + emer) / exp30 : (bal > 0 ? 1.5 : 0);
     const s4 = 20 * U.clamp(months / 1.5, 0, 1);
 
     const score = Math.round(s1 + s2 + s3 + s4);
-    const level = score >= 70 ? { id: 'safe', name: 'An toàn', color: '#22c55e' } : score >= 45 ? { id: 'warn', name: 'Cảnh báo', color: '#f59e0b' } : { id: 'danger', name: 'Nguy hiểm', color: '#ef4444' };
+    const level = score >= 70 ? { id: 'safe', name: 'An toàn', color: '#34d399' } : score >= 45 ? { id: 'warn', name: 'Cảnh báo', color: '#fbbf24' } : { id: 'danger', name: 'Nguy hiểm', color: '#ff5e57' };
     return {
-      score, level,
+      empty: false, score, level,
       parts: [
         { name: 'Tuân thủ ngân sách', value: s1, max: 35, hint: pace <= 1 ? 'Tốc độ chi tiêu trong tầm kiểm soát' : `Đang tiêu nhanh hơn kế hoạch ${U.pct(pace - 1)}` },
-        { name: 'Tỷ lệ tiết kiệm (30 ngày)', value: s2, max: 20, hint: `Giữ lại ${U.pct(Math.max(0, rate))} thu nhập` },
+        { name: 'Tỷ lệ tiết kiệm', value: s2, max: 20, hint: `Giữ lại ${U.pct(Math.max(0, rate))} thu nhập` },
         { name: 'Gánh nặng nợ sắp đến hạn', value: s3, max: 25, hint: `${U.vnd(upcoming)} phải trả trong 30 ngày` },
-        { name: 'Quỹ dự phòng', value: s4, max: 20, hint: `Đủ trang trải ~${months.toFixed(1)} tháng` },
+        { name: 'Quỹ dự phòng', value: s4, max: 20, hint: exp30 > 0 ? `Đủ trang trải ~${months.toFixed(1)} tháng` : 'Chưa phát sinh chi tiêu' },
       ],
     };
   }
@@ -419,6 +436,7 @@ const AI = (() => {
   /* ---------------- Phát hiện bất thường & cảnh báo ---------------- */
   function anomalies() {
     const s = Store.state;
+    if (!Sel.hasData()) return [];
     const out = [];
     const today = U.today();
     const t = U.todayISO();
@@ -426,14 +444,16 @@ const AI = (() => {
     const w0s = U.iso(U.addDays(today, -13)), w0e = U.iso(U.addDays(today, -7));
     const m4s = U.iso(U.addDays(today, -34));
     const cur = Sel.spendByCat(w1, t), prev = Sel.spendByCat(w0s, w0e), base = Sel.spendByCat(m4s, w0e);
-    Object.keys(CATEGORIES).forEach((c) => {
-      if (FIXED_CATS.includes(c)) return;
-      const a = cur[c] || 0, b = prev[c] || 0, avg4 = (base[c] || 0) / 4;
-      const ref = Math.max(b, avg4);
-      if (a > 100000 && ref > 0 && a / ref >= 1.4) {
-        out.push({ id: `spike-${c}-${t}`, level: a / ref >= 2 ? 'danger' : 'warn', icon: '📈', title: `Chi tiêu ${catInfo(c).name.toLowerCase()} tăng đột biến`, text: `7 ngày qua bạn đã chi ${U.vnd(a)} cho ${catInfo(c).name.toLowerCase()}, cao hơn ${U.pct(a / ref - 1)} so với tuần trước (${U.vnd(b)}).`, cat: c });
-      }
-    });
+    if (Sel.activeDays() >= 8) {
+      Object.keys(CATEGORIES).forEach((c) => {
+        if (FIXED_CATS.includes(c)) return;
+        const a = cur[c] || 0, b = prev[c] || 0, avg4 = (base[c] || 0) / 4;
+        const ref = Math.max(b, avg4);
+        if (a > 100000 && ref > 0 && a / ref >= 1.4) {
+          out.push({ id: `spike-${c}-${t}`, level: a / ref >= 2 ? 'danger' : 'warn', icon: '📈', title: `Chi tiêu ${catInfo(c).name.toLowerCase()} tăng đột biến`, text: `7 ngày qua bạn đã chi ${U.vnd(a)} cho ${catInfo(c).name.toLowerCase()}, cao hơn ${U.pct(a / ref - 1)} so với tuần trước (${U.vnd(b)}).`, cat: c });
+        }
+      });
+    }
     const c = Sel.cycle();
     const byCat = Sel.spendByCat(c.start, c.end);
     const lim = s.budget.categoryLimits || {};
@@ -445,22 +465,22 @@ const AI = (() => {
       if (r >= 1) out.push({ id: `over-${cat}-${c.start}`, level: 'danger', icon: '🚨', title: `Vượt ngân sách ${cname}`, text: `Bạn đã tiêu ${U.vnd(sp)} / ${U.vnd(L)} (${U.pct(r)}) cho ${cname.toLowerCase()} trong chu kỳ này.`, cat });
       else if (r >= 0.8 && c.progress < 0.75) out.push({ id: `pace-${cat}-${c.start}`, level: 'warn', icon: '⚠️', title: `Sắp chạm hạn mức ${cname}`, text: `Mới qua ${U.pct(c.progress)} chu kỳ nhưng bạn đã tiêu hết ${U.pct(r)} ngân sách ${cname.toLowerCase()}.`, cat });
     });
-    // giao dịch lớn bất thường
     const recent = Sel.expenses(w1, t);
     recent.forEach((x) => {
       if (FIXED_CATS.includes(x.category)) return;
       const hist = Sel.expenses(m4s, w0e).filter((y) => y.category === x.category).map((y) => y.amount);
       const med = U.median(hist);
-      if (hist.length >= 3 && x.amount >= Math.max(200000, med * 4)) out.push({ id: `big-${x.id}`, level: 'info', icon: '🔍', title: 'Giao dịch lớn bất thường', text: `"${x.note}" ${U.vnd(x.amount)} (${U.fmtDate(x.date)}) lớn gấp ${Math.round(x.amount / med)} lần mức thường ngày của danh mục ${CATEGORIES[x.category]?.name.toLowerCase()}.` });
+      if (hist.length >= 3 && x.amount >= Math.max(200000, med * 4)) out.push({ id: `big-${x.id}`, level: 'info', icon: '🔍', title: 'Giao dịch lớn bất thường', text: `"${x.note}" ${U.vnd(x.amount)} (${U.fmtDate(x.date)}) lớn gấp ${Math.round(x.amount / med)} lần mức thường ngày của danh mục ${catInfo(x.category).name.toLowerCase()}.` });
     });
-    // nợ đến hạn
     s.debts.filter((d) => !d.paid && d.direction === 'owe').forEach((d) => {
       const n = U.diffDays(d.dueDate, today);
       if (n < 0) out.push({ id: `late-${d.id}-${d.dueDate}`, level: 'danger', icon: '⏰', title: `Quá hạn: ${d.name}`, text: `Đã trễ ${-n} ngày (${U.vnd(d.amount)}). ${d.penalty || 'Hãy thanh toán sớm để tránh phí phạt.'}`, debt: d.id });
       else if (n <= (s.settings.remindDays ?? 3)) out.push({ id: `due-${d.id}-${d.dueDate}`, level: 'warn', icon: '📅', title: `Sắp đến hạn: ${d.name}`, text: `${U.relDay(d.dueDate)} (${U.fmtDate(d.dueDate)}) cần trả ${U.vnd(d.amount)}.`, debt: d.id });
     });
-    const f = forecast(30);
-    if (f.firstNeg) out.push({ id: `neg-${f.firstNeg.date}`, level: 'danger', icon: '📉', title: 'Dự báo âm tiền', text: `Với tốc độ chi tiêu hiện tại, ví của bạn có thể âm vào khoảng ${U.fmtDate(f.firstNeg.date)}. Hãy giảm chi tiêu hưởng thụ.` });
+    if (Sel.expenses().length > 0 || s.debts.length > 0) {
+      const f = forecast(30);
+      if (f.firstNeg) out.push({ id: `neg-${f.firstNeg.date}`, level: 'danger', icon: '📉', title: 'Dự báo âm tiền', text: `Với tốc độ chi tiêu hiện tại, ví của bạn có thể âm vào khoảng ${U.fmtDate(f.firstNeg.date)}. Hãy cân đối lại chi tiêu.` });
+    }
     const order = { danger: 0, warn: 1, info: 2 };
     return out.sort((a, b) => order[a.level] - order[b.level]);
   }
@@ -540,12 +560,14 @@ const AI = (() => {
     }
     if (/(tieu gi|nhieu nhat|di dau|chi vao|tieu vao|phan tich|thong ke)/.test(q)) {
       const total = U.sum(Object.values(byCat));
+      if (!total) return { text: '📊 Bạn chưa ghi nhận khoản chi tiêu nào từ lúc bắt đầu dùng. Hãy nhập giao dịch hoặc quét hóa đơn để mình phân tích cơ cấu chi phí giúp bạn nhé!', action: { label: 'Nhập chi tiêu ngay', href: '#/input' } };
       let r = `📊 **Chu kỳ này (${U.fmtDate(c.start)} – ${U.fmtDate(c.end)})** bạn đã chi ${U.vnd(total)}. Nhiều nhất:\n`;
       Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([k, v]) => { r += `\n• **${catInfo(k).name}**: ${U.vnd(v)} (${U.pct(v / total)})`; });
       if (overs.length) r += `\n\n⚠️ Đang vượt nhịp ngân sách: ${overs.map((k) => catInfo(k).name).join(', ')}.`;
       return { text: r };
     }
     if (/(diem|suc khoe|tinh hinh|on khong|danh gia)/.test(q)) {
+      if (hs.empty) return { text: '🩺 Chưa đủ dữ liệu để chấm điểm sức khỏe tài chính. Hãy nhập khoản thu/chi đầu tiên hoặc quét hóa đơn để hệ thống bắt đầu đánh giá nhé!', action: { label: 'Nhập giao dịch đầu tiên', href: '#/input' } };
       const weak = [...hs.parts].sort((a, b) => a.value / a.max - b.value / b.max)[0];
       return { text: `🩺 Điểm sức khỏe tài chính: **${hs.score}/100 – ${hs.level.name}**.\n\n${hs.parts.map((p) => `• ${p.name}: ${Math.round(p.value)}/${p.max} – ${p.hint}`).join('\n')}\n\n👉 Điểm yếu nhất: **${weak.name}**. Cải thiện mục này sẽ giúp tăng điểm nhanh nhất.` };
     }
@@ -571,4 +593,4 @@ const AI = (() => {
   }
 
   return { categorize, parseAmount, parseDate, parseNatural, extractReceipt, OCR_SAMPLES, suggestCategoryLimits, bucketStatus, forecast, simulatePurchase, healthScore, anomalies, advise, debtPriority, goalPlan, spendingModel, TIPS };
-})();
+})());

@@ -103,7 +103,7 @@ const DEBT_TYPES = {
 };
 
 /* ---------------- Store ---------------- */
-const STORE_KEY = 'smartwallet_v1';
+const STORE_KEY = 'smartwallet_v2';
 
 const Store = {
   state: null,
@@ -113,7 +113,7 @@ const Store = {
       const raw = localStorage.getItem(STORE_KEY);
       this.state = raw ? JSON.parse(raw) : null;
     } catch (e) { this.state = null; }
-    if (!this.state || !this.state.version) this.state = Seed.create();
+    if (!this.state || this.state.version !== 2) this.state = Seed.empty();
     return this.state;
   },
   async loadAsync() {
@@ -139,7 +139,7 @@ const Store = {
     if (!skipRemote && window.API && API.isOnline()) API.scheduleSave(this.state);
     this.listeners.forEach((f) => f());
   },
-  async reset(empty = false) {
+  async reset(empty = true) {
     if (window.API && API.isOnline()) {
       try {
         this.state = await API.resetState(empty);
@@ -155,6 +155,12 @@ const Store = {
   addTx(tx) {
     const t = { id: U.uid(), date: U.todayISO(), source: 'manual', ...tx, amount: Math.round(Math.abs(tx.amount)) };
     this.state.transactions.push(t);
+    // Nếu người dùng mới chưa có kế hoạch ngân sách mà vừa ghi nhận khoản thu đầu tiên -> tự động lập kế hoạch ngân sách
+    const hasLimits = U.sum(Object.values(this.state.budget.categoryLimits || {})) > 0;
+    if (t.type === 'income' && !hasLimits && typeof AI !== 'undefined') {
+      this.state.budget.categoryLimits = AI.suggestCategoryLimits(this.state.budget.rule || '503020');
+      t._autoPlanned = true;
+    }
     this.save();
     return t;
   },
@@ -168,11 +174,28 @@ const Sel = {
   txs: () => Store.state.transactions,
   expenses: (from, to) => Sel.txs().filter((t) => t.type === 'expense' && (!from || t.date >= from) && (!to || t.date <= to)),
   incomes: (from, to) => Sel.txs().filter((t) => t.type === 'income' && (!from || t.date >= from) && (!to || t.date <= to)),
+  startedAt() {
+    const base = Store.state.settings.startedAt || U.todayISO();
+    const dates = Store.state.transactions.map((t) => t.date).filter(Boolean);
+    return dates.length ? dates.reduce((a, b) => (b < a ? b : a), base) : base;
+  },
+  activeDays() {
+    return Math.max(1, U.diffDays(U.today(), Sel.startedAt()) + 1);
+  },
+  hasData() {
+    const s = Store.state;
+    return s.transactions.length > 0 || s.debts.length > 0 || s.goals.length > 0 || s.settings.incomes.length > 0 || (s.settings.initialBalance || 0) > 0;
+  },
   balance() {
     const s = Store.state;
-    return s.settings.initialBalance + U.sum(s.transactions, (t) => (t.type === 'income' ? t.amount : -t.amount));
+    return (s.settings.initialBalance || 0) + U.sum(s.transactions, (t) => (t.type === 'income' ? t.amount : -t.amount));
   },
-  monthlyIncome: () => U.sum(Store.state.settings.incomes, (i) => i.amount),
+  monthlyIncome() {
+    const rec = U.sum(Store.state.settings.incomes, (i) => i.amount);
+    if (rec > 0) return rec;
+    const from30 = U.iso(U.addDays(U.today(), -29));
+    return U.sum(Sel.incomes(from30), (t) => t.amount);
+  },
 
   /* Chu kỳ ngân sách bắt đầu từ ngày nhận tiền (vd ngày 15) */
   cycle(ref = U.today()) {
@@ -215,9 +238,20 @@ const Sel = {
 /* ---------------- Seed demo data ---------------- */
 const Seed = {
   empty() {
+    const today = U.today();
     return {
-      version: 1,
-      settings: { name: 'Bạn', initialBalance: 0, cycleStartDay: 1, theme: 'light', incomes: [], remindDays: 3 },
+      version: 2,
+      settings: {
+        name: 'Bạn',
+        initialBalance: 0,
+        cycleStartDay: Math.min(28, today.getDate()),
+        startedAt: U.iso(today),
+        theme: 'dark',
+        incomes: [],
+        remindDays: 3,
+        customCategories: {},
+        hiddenCategories: [],
+      },
       budget: { rule: '503020', categoryLimits: {} },
       transactions: [], debts: [], goals: [], chat: [], dismissed: [],
     };
@@ -295,8 +329,8 @@ const Seed = {
     const initialBalance = Math.max(500000, Math.round((2250000 - netTx) / 10000) * 10000);
 
     const state = {
-      version: 1,
-      settings: { name: 'Phong', initialBalance, cycleStartDay: 15, theme: document.documentElement.dataset.theme || 'dark', incomes, remindDays: 3 },
+      version: 2,
+      settings: { name: 'Phong', initialBalance, cycleStartDay: 15, startedAt: U.iso(U.addDays(today, -75)), theme: document.documentElement.dataset.theme || 'dark', incomes, remindDays: 3 },
       budget: { rule: '503020', categoryLimits: {} },
       transactions: txs, debts, goals, chat: [], dismissed: [],
     };

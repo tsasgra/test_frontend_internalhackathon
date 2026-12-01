@@ -325,6 +325,13 @@ Views.check = {
   },
   simulate() {
     const st = this.state; if (!st.price) return;
+    if (!Sel.hasData()) {
+      U.$('#ckSummary').innerHTML = `<div class="alert info"><div>🛡️</div><div><div class="alert-title">Chưa có dữ liệu tài chính để mô phỏng</div><div class="alert-text">Bạn đang ở trạng thái mới bắt đầu (0đ). Hãy ghi nhận khoản thu nhập / trợ cấp đầu tiên ở mục <a href="#/input">Nhập vào</a> (hoặc quét hóa đơn) để AI mô phỏng chính xác xem mua món đồ này có gây thâm hụt tiền ăn, tiền nhà hay không.</div></div></div>
+      <div class="form-actions"><a class="btn btn-primary" href="#/input">＋ Nhập thu nhập / giao dịch đầu tiên</a></div>`;
+      U.$('#ckWeeksCard').innerHTML = `<div class="card-head"><h3>🗓️ Số dư thấp nhất theo từng tuần</h3></div>${UI.empty('📊', 'Bảng mô phỏng theo tuần sẽ hiển thị sau khi bạn có số dư hoặc dữ liệu thu chi')}`;
+      Charts.destroyAll();
+      return;
+    }
     const sim = AI.simulatePurchase(st), icon = sim.level === 'safe' ? '✅' : sim.level === 'warn' ? '⚠️' : '⛔';
     const per = st.method === 'bnpl' ? Math.round(sim.totalCost / st.months) : st.price;
     U.$('#ckSummary').innerHTML = `
@@ -368,6 +375,15 @@ Views.forecast = {
     return UI.topbar('Dự báo dòng tiền', 'Mô hình chuỗi thời gian EWMA + mùa vụ ngày trong tuần', `<div class="seg-pill" id="fcDays">${[30, 45, 60].map((d) => `<button data-d="${d}" class="${this.days === d ? 'active' : ''}">${d} ngày</button>`).join('')}</div>`);
   },
   render() {
+    if (!Sel.hasData()) {
+      return `<div class="card">
+        ${UI.empty('📈', `Chưa có dữ liệu dòng tiền để dự báo.<br><span class="small muted">Hệ thống chỉ tính từ thời điểm bắt đầu dùng (${U.fmtDateFull(Sel.startedAt())}). Hãy nhập khoản thu/chi đầu tiên hoặc quét hóa đơn OCR để kích hoạt dự báo!</span>`)}
+        <div class="form-actions" style="justify-content:center">
+          <a class="btn btn-primary" href="#/input">＋ Nhập thu chi đầu tiên</a>
+          <a class="btn" href="#/ocr">📷 Quét hóa đơn OCR</a>
+        </div>
+      </div>`;
+    }
     return `
       <div class="card">
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
@@ -383,6 +399,7 @@ Views.forecast = {
       </div>`;
   },
   mount(root) {
+    if (!Sel.hasData()) return;
     U.$$('#fcDays button').forEach((b) => b.onclick = () => { this.days = +b.dataset.d; U.$$('#fcDays button').forEach((x) => x.classList.toggle('active', x === b)); this.draw(); });
     U.$('#fcCut', root).oninput = (e) => { this.cutPct = +e.target.value; U.$('#fcCutVal').textContent = this.cutPct + '%'; this.draw(); };
     this.draw();
@@ -417,7 +434,14 @@ Views.advisor = {
   render() {
     const s = Store.state, alerts = UI.activeAlerts(), prio = AI.debtPriority().slice(0, 4);
     const quickQ = ['Tôi còn bao nhiêu tiền?', 'Tháng này tiêu gì nhiều nhất?', 'Nên trả khoản nợ nào trước?', 'Mẹo tiết kiệm tiền ăn', 'Có nên mua giày 850k trả góp không?'];
-    if (!s.chat.length) { s.chat.push({ role: 'bot', text: `Chào ${s.settings.name}! 👋 Số dư hiện tại **${U.vnd(Sel.balance())}**, điểm sức khỏe **${AI.healthScore().score}/100**. Bạn cần mình tư vấn gì hôm nay?` }); Store.save(); }
+    if (!s.chat.length) {
+      const hs = AI.healthScore();
+      const greet = hs.empty
+        ? `Chào ${s.settings.name}! 👋 Chào mừng bạn bắt đầu sử dụng SmartWallet từ ngày **${U.fmtDateFull(Sel.startedAt())}**.\n\nHiện ví của bạn đang mới tinh (**0đ**, chưa có thu chi nào). Hãy nhập khoản thu/chi đầu tiên hoặc quét hóa đơn OCR — mình sẽ tự động lập kế hoạch ngân sách, phân tích chi phí và đồng hành cùng bạn!`
+        : `Chào ${s.settings.name}! 👋 Số dư hiện tại **${U.vnd(Sel.balance())}**, điểm sức khỏe **${hs.score}/100**. Bạn cần mình tư vấn gì hôm nay?`;
+      s.chat.push({ role: 'bot', text: greet });
+      Store.save();
+    }
     return `
     <div class="grid g-split">
       <div class="card chat-card">
@@ -477,7 +501,7 @@ Views.goals = {
       <div class="grid g-4">
         <div class="stat-mini"><div class="lbl">Tổng đã tích lũy</div><div class="val ok">${U.vnd(totalSaved)}</div><div class="sub">${totalTarget ? U.pct(totalSaved / totalTarget) : '0%'} tổng mục tiêu</div></div>
         <div class="stat-mini"><div class="lbl">Cần trích / tuần</div><div class="val">${U.vnd(totalWeek)}</div><div class="sub">Để kịp hạn chót</div></div>
-        <div class="stat-mini"><div class="lbl">Cần trích / tháng</div><div class="val">${U.vnd(totalMonth)}</div><div class="sub">${U.pct(totalMonth / Math.max(1, Sel.monthlyIncome()))} thu nhập</div></div>
+        <div class="stat-mini"><div class="lbl">Cần trích / tháng</div><div class="val">${U.vnd(totalMonth)}</div><div class="sub">${Sel.monthlyIncome() > 0 ? `${U.pct(totalMonth / Sel.monthlyIncome())} thu nhập` : 'Chưa ghi nhận thu nhập'}</div></div>
         <div class="stat-mini"><div class="lbl">Số hũ đang chạy</div><div class="val">${gs.length} hũ</div><div class="sub">Laptop, học phí, khẩn cấp</div></div>
       </div>
       <div class="grid g-3 mt">
@@ -599,8 +623,8 @@ Views.settings = {
           <button class="btn" id="setThemeBtn">${(s.theme || 'dark') === 'dark' ? '☀️ Chuyển sang Giao diện Sáng' : '🌙 Chuyển sang OLED Tối'}</button>
           <button class="btn" id="btnCsv">⬇️ Xuất giao dịch CSV</button>
           <button class="btn" id="btnExport">⬇️ Tải sao lưu JSON</button>
-          <button class="btn" id="btnResetDemo">🔄 Khôi phục dữ liệu mẫu (75 ngày)</button>
-          <button class="btn btn-danger" id="btnResetEmpty">🗑️ Xóa sạch bắt đầu mới</button>
+          <button class="btn" id="btnResetEmpty">✨ Đặt lại mới tinh (0đ)</button>
+          <button class="btn" id="btnResetDemo">🧪 Nạp dữ liệu mẫu 75 ngày (Demo)</button>
         </div>
       </div>
     </div>`;

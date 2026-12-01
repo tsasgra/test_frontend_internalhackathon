@@ -167,13 +167,13 @@ Views.input = {
 
       <div>
         <div class="grid g-2">
-          <div class="stat-mini"><div class="lbl">Chi tiêu hôm nay</div><div class="val neg">-${U.vnd(todayExp)}</div><div class="sub">${U.fmtDateFull(todayStr)}</div></div>
-          <div class="stat-mini"><div class="lbl">Số dư ví</div><div class="val">${U.vnd(Sel.balance())}</div><div class="sub">Thu nhập/tháng: ${U.short(Sel.monthlyIncome())}</div></div>
+          <div class="stat-mini"><div class="lbl">Chi tiêu hôm nay</div><div class="val ${todayExp > 0 ? 'neg' : ''}">${todayExp > 0 ? '-' : ''}${U.vnd(todayExp)}</div><div class="sub">${U.fmtDateFull(todayStr)}</div></div>
+          <div class="stat-mini"><div class="lbl">Số dư ví</div><div class="val">${U.vnd(Sel.balance())}</div><div class="sub">Bắt đầu từ ${U.fmtDateFull(Sel.startedAt())}</div></div>
         </div>
 
         <div class="card mt">
           <div class="card-head">
-            <div><h3>⚡ Nhập nhanh với AI</h3><div class="card-sub">Tiết kiệm thời gian bằng giọng nói hoặc quét hóa đơn</div></div>
+            <div><h3>⚡ Nhập nhanh với AI</h3><div class="card-sub">Gửi ảnh hóa đơn hoặc gõ câu tự nhiên — hệ thống tự lên kế hoạch & phân tích ngay</div></div>
           </div>
           <div class="chips">
             <a class="btn btn-sm" href="#/ai-input">${Icons.svg('sparkle', '#38bdf8', 15)} Gõ / Nói tự nhiên</a>
@@ -184,7 +184,7 @@ Views.input = {
 
         <div class="card mt">
           <div class="card-head"><h3>🧾 Giao dịch gần đây</h3><a class="small" href="#/calendar">Xem lịch →</a></div>
-          <div class="list">${recent.map((t) => UI.txRow(t, { showDate: true })).join('') || UI.empty('🧾', 'Chưa có giao dịch')}</div>
+          <div class="list">${recent.map((t) => UI.txRow(t, { showDate: true })).join('') || UI.empty('✨', 'Chưa có giao dịch nào.<br><span class="small muted">Hãy nhập khoản thu/chi đầu tiên hoặc quét hóa đơn OCR để bắt đầu theo dõi & lập kế hoạch!</span>')}</div>
         </div>
       </div>
     </div>`;
@@ -234,7 +234,10 @@ Views.input = {
       if (!amount) { App.toast('⚠️ Vui lòng nhập số tiền'); amtEl.focus(); return; }
       const tx = Store.addTx({ type: this.type, category: this.category, amount, note: note || catInfo(this.category).name, date: this.date, source: 'manual' });
       this.note = ''; this.amount = '';
-      App.toast(`✅ Đã lưu ${this.type === 'expense' ? 'khoản chi' : 'khoản thu'} ${U.vnd(amount)}`, () => { Store.deleteTx(tx.id); App.render(); });
+      const msg = tx._autoPlanned
+        ? `✅ Đã lưu khoản thu ${U.vnd(amount)} & AI tự động lập kế hoạch ngân sách!`
+        : `✅ Đã lưu ${this.type === 'expense' ? 'khoản chi' : 'khoản thu'} ${U.vnd(amount)}`;
+      App.toast(msg, () => { Store.deleteTx(tx.id); App.render(); });
       App.render();
     };
   },
@@ -416,16 +419,17 @@ Views.report = {
         <div>
           <div class="card">
             <div class="card-head">
-              <div><h3>🩺 Điểm sức khỏe tài chính</h3><div class="card-sub">Tổng hợp 4 chỉ số cá nhân</div></div>
-              <span class="chip ${hs.level.id === 'safe' ? 'success' : hs.level.id === 'warn' ? 'warn' : 'danger'}">${hs.level.name}</span>
+              <div><h3>🩺 Điểm sức khỏe tài chính</h3><div class="card-sub">Tính từ ngày bắt đầu dùng (${U.fmtDateFull(Sel.startedAt())})</div></div>
+              <span class="chip ${hs.empty ? '' : hs.level.id === 'safe' ? 'success' : hs.level.id === 'warn' ? 'warn' : 'danger'}">${hs.level.name}</span>
             </div>
-            ${UI.gauge(hs.score, hs.level.color)}
-            <div class="mt">${hs.parts.map((p) => `<div class="kv"><div><div class="bold small">${p.name}</div><div class="tiny muted">${p.hint}</div></div><b>${Math.round(p.value)}/${p.max}</b></div>`).join('')}</div>
+            ${hs.empty
+              ? UI.empty('🩺', 'Chưa có dữ liệu để chấm điểm.<br><span class="small muted">Nhập khoản thu/chi hoặc quét hóa đơn đầu tiên để kích hoạt phân tích.</span>')
+              : `${UI.gauge(hs.score, hs.level.color)}<div class="mt">${hs.parts.map((p) => `<div class="kv"><div><div class="bold small">${p.name}</div><div class="tiny muted">${p.hint}</div></div><b>${Math.round(p.value)}/${p.max}</b></div>`).join('')}</div>`}
           </div>
 
           <div class="card mt">
             <div class="card-head"><h3>🚨 Cảnh báo sớm (${alerts.length})</h3><a class="small" href="#/advisor">Cố vấn AI →</a></div>
-            ${alerts.length ? alerts.slice(0, 3).map((a) => UI.alert(a)).join('') : UI.empty('🎉', 'Không có cảnh báo bất thường')}
+            ${alerts.length ? alerts.slice(0, 3).map((a) => UI.alert(a)).join('') : UI.empty('✨', Store.state.transactions.length ? 'Không có cảnh báo bất thường' : 'Hệ thống sẽ tự động cảnh báo khi phát hiện chi tiêu bất thường')}
           </div>
         </div>
       </div>`;
@@ -497,9 +501,22 @@ Views.budget = {
       return (lim[b[0]] || 0) - (lim[a[0]] || 0);
     });
 
+    const hasPlan = totalBudget > 0 || totalSpent > 0;
+    const income = Sel.monthlyIncome();
+
     return `
     <div class="grid g-split">
       <div>
+        ${!hasPlan && !income ? `
+          <div class="card" style="margin-bottom:16px">
+            <div class="alert info">
+              <div>🎯</div>
+              <div>
+                <div class="alert-title">Chưa có kế hoạch ngân sách</div>
+                <div class="alert-text">Bạn đang bắt đầu mới tinh (0đ). Hãy nhập khoản <b>Tiền thu</b> đầu tiên ở mục <a href="#/input">Nhập vào</a> (hoặc nhập mức thu nhập dự kiến ở khung bên phải), AI sẽ tự động chia hạn mức theo quy tắc 50/30/20 hoặc 6 chiếc lọ cho bạn.</div>
+              </div>
+            </div>
+          </div>` : ''}
         <div class="bgt-item hero">
           <div class="bgt-top">
             <div class="bgt-name">Tổng ngân sách</div>
@@ -533,14 +550,18 @@ Views.budget = {
 
       <div>
         <div class="card">
-          <div class="card-head"><div><h3>🎯 Quy tắc ngân sách thông minh</h3><div class="card-sub">Thu nhập định kỳ: ${U.vnd(Sel.monthlyIncome())}/tháng</div></div></div>
+          <div class="card-head"><div><h3>🎯 Quy tắc ngân sách thông minh</h3><div class="card-sub">Thu nhập ghi nhận: ${U.vnd(income)}/tháng</div></div></div>
           <div class="seg-pill" id="bgtRuleSeg" style="width:100%;display:grid;grid-template-columns:1fr 1fr;margin-bottom:14px">
             ${Object.entries(BUDGET_RULES).map(([k, br]) => `<button data-r="${k}" class="${k === ruleId ? 'active' : ''}">${br.name}</button>`).join('')}
           </div>
-          <div>
-            ${buckets.map((b) => `<div class="kv"><span>${b.icon} ${b.name}</span><b>${U.vnd(b.limit)}</b></div>`).join('')}
-          </div>
-          <button class="submit-pill primary" id="applyRuleAI">✨ Áp dụng đề xuất AI</button>
+          ${income > 0
+            ? `<div>${buckets.map((b) => `<div class="kv"><span>${b.icon} ${b.name}</span><b>${U.vnd(b.limit)}</b></div>`).join('')}</div>
+               <button class="submit-pill primary" id="applyRuleAI">✨ Áp dụng đề xuất AI</button>`
+            : `<div class="small muted">Nhập thu nhập / trợ cấp hàng tháng để AI tự động đề xuất ngân sách ngay:</div>
+               <form id="quickIncBgt" style="display:flex;gap:8px;margin-top:10px">
+                 <input class="input" name="inc" type="number" step="100000" min="100000" placeholder="VD: 4000000" required />
+                 <button class="btn btn-primary" style="white-space:nowrap">Lập kế hoạch</button>
+               </form>`}
         </div>
       </div>
     </div>`;
@@ -553,10 +574,24 @@ Views.budget = {
       Store.state.budget.categoryLimits = AI.suggestCategoryLimits(b.dataset.r);
       Store.save(); App.toast(`🎯 Đã áp dụng ${BUDGET_RULES[b.dataset.r].name}`); App.render();
     });
-    U.$('#applyRuleAI', root).onclick = () => {
-      Store.state.budget.categoryLimits = AI.suggestCategoryLimits(Store.state.budget.rule);
-      Store.save(); App.toast('✨ Đã cập nhật hạn mức AI đề xuất'); App.render();
-    };
+    if (U.$('#applyRuleAI', root)) {
+      U.$('#applyRuleAI', root).onclick = () => {
+        Store.state.budget.categoryLimits = AI.suggestCategoryLimits(Store.state.budget.rule);
+        Store.save(); App.toast('✨ Đã cập nhật hạn mức AI đề xuất'); App.render();
+      };
+    }
+    if (U.$('#quickIncBgt', root)) {
+      U.$('#quickIncBgt', root).onsubmit = (e) => {
+        e.preventDefault();
+        const amt = Math.round(+new FormData(e.target).get('inc') || 0);
+        if (!amt) return;
+        Store.state.settings.incomes.push({ id: U.uid(), name: 'Thu nhập / Trợ cấp tháng', amount: amt, day: Math.min(28, U.today().getDate()), category: 'allowance' });
+        Store.state.budget.categoryLimits = AI.suggestCategoryLimits(Store.state.budget.rule);
+        Store.save();
+        App.toast(`🎯 Đã lập kế hoạch ${BUDGET_RULES[Store.state.budget.rule].name} từ ${U.vnd(amt)}/tháng`);
+        App.render();
+      };
+    }
     U.$$('[data-bgt-cat]', root).forEach((el) => el.onclick = () => {
       const cat = el.dataset.bgtCat, c = catInfo(cat), cur = Store.state.budget.categoryLimits[cat] || 0;
       const sugg = AI.suggestCategoryLimits(Store.state.budget.rule)[cat] || 0;
